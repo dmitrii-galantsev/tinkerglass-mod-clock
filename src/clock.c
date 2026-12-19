@@ -192,13 +192,15 @@ static int set_date(const uint8_t pl[9], char *err) {
     return rc;
 }
 
-/* DJI applies the date asynchronously, so poll the system clock until it agrees. */
-static int verify(long long epoch, long long offset, char *err) {
+/* DJI applies the date asynchronously, so poll the system clock until it agrees. epoch was right at since_ms
+ * (monotonic): duss_shell takes seconds, so the expected time moves on with it. */
+static int verify(long long epoch, long long since_ms, long long offset, char *err) {
     time_t now = 0;
     for (int i = 0; i < TG_DUSS_READBACK_TRIES; i++) {
         if (i) usleep(TG_DUSS_READBACK_POLL_MS * 1000);
         now = time(NULL);
-        if (llabs((long long)now - epoch) <= TG_DUSS_TOLERANCE_S) return 0;
+        const long long expected = epoch + (now_ms() - since_ms) / 1000;
+        if (llabs((long long)now - expected) <= TG_DUSS_TOLERANCE_S) return 0;
     }
     char shown[48];
     format_time(now, offset, shown, sizeof shown);
@@ -283,9 +285,10 @@ static int sync_clock(int ntp, long long *epoch, long long *offset, char *err) {
         *offset = tm.tm_gmtoff / 60;
         if (ntp_query(host, epoch, err) < 0) return -1;
     }
+    const long long since_ms = now_ms();
     *offset = whole_hours(*offset);
     if (payload(*epoch, *offset, pl, err) < 0 || set_date(pl, err) < 0) return -1;
-    return verify(*epoch, *offset, err);
+    return verify(*epoch, since_ms, *offset, err);
 }
 
 static void store(const char *name, const char *text) {

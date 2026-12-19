@@ -63,6 +63,7 @@ fi
 case "$TG_TEST_MODE" in
   noanswer) echo "connector execute fail, ret=duss host no response"; exit 160;;
   result1) code=01;;
+  slow) sleep 3; code=00;;
   *) code=00;;
 esac
 printf 'resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\\n%s \\nfailed count: 0/1 v3_flag:0 \\n' "$code"
@@ -129,6 +130,11 @@ test("program: a refused set is reported and the existing duss_shell config come
   f.run(["set", `--epoch=${now()}`, "--offset=0"], { TG_TEST_MODE: "ok" });
   assert.equal(readFileSync(f.conf, "utf8"), "original duss config\n", "restored after a set that worked too");
   assert.equal(statSync(f.conf).mode & 0o777, 0o600);
+});
+
+test("program: a set that took longer than the tolerance still reads back as right", () => {
+  const f = fixture("slow", { TG_TEST_MODE: "slow" });
+  assert.equal(f.run(["set", `--epoch=${now()}`, "--offset=0"]).ok, "1");
 });
 
 test("program: a clock that did not take the time fails", () => {
