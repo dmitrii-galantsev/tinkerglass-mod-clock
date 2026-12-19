@@ -20,7 +20,6 @@ void clock_set_error(char *err, size_t en, const char *fmt, ...) __attribute__((
 
 int clock_payload(uint64_t epoch, int offset_minutes, uint8_t out[9], char *err, size_t en);
 void clock_local_time(uint64_t epoch, int offset_minutes, char *out, size_t n);
-void clock_utc_time(uint64_t epoch, char *out, size_t n);
 void clock_offset_label(int offset_minutes, char *out, size_t n);
 int clock_current_offset(int *minutes, char *err, size_t en);
 

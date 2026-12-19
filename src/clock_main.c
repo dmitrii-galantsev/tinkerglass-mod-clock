@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* The clock mod's program: status, set (manual epoch + UTC offset) and ntp, reporting key=value
- * lines and writing run/clock/result and run/clock/home. */
+/* The clock mod's program: status, set (the panel's computer time and offset) and ntp, reporting
+ * key=value lines and writing run/clock/result and run/clock/home. */
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
@@ -27,16 +27,8 @@ typedef struct {
     uint64_t epoch;
     int has_offset;
     int offset_minutes;
-    int has_prev;
-    uint64_t prev_epoch;
-    int has_source;
-    char source[24];
-    int has_server;
-    char server[256];
     int has_rtt;
     long rtt_ms;
-    int has_stratum;
-    int stratum;
     int has_ntp_server;
     char ntp_server[256];
 } report_t;
@@ -92,22 +84,9 @@ static size_t report_text(const report_t *r, char *buf, size_t cap) {
     if (r->action[0]) at = append_field(buf, cap, at, "action", r->action);
     at = append_field(buf, cap, at, "ok", r->ok ? "1" : "0");
     if (!r->ok && r->error[0]) at = append_field(buf, cap, at, "error", r->error);
-    if (r->has_epoch) {
-        at = append_num(buf, cap, at, "epoch", "%lld", (long long)r->epoch);
-        if (r->has_offset) {
-            char local[32], utc[32];
-            clock_local_time(r->epoch, r->offset_minutes, local, sizeof local);
-            clock_utc_time(r->epoch, utc, sizeof utc);
-            at = append_field(buf, cap, at, "local", local);
-            at = append_field(buf, cap, at, "utc", utc);
-        }
-    }
+    if (r->has_epoch) at = append_num(buf, cap, at, "epoch", "%lld", (long long)r->epoch);
     if (r->has_offset) at = append_num(buf, cap, at, "offset_minutes", "%lld", (long long)r->offset_minutes);
-    if (r->has_prev) at = append_num(buf, cap, at, "previous_epoch", "%lld", (long long)r->prev_epoch);
-    if (r->has_source) at = append_field(buf, cap, at, "source", r->source);
-    if (r->has_server) at = append_field(buf, cap, at, "server", r->server);
     if (r->has_rtt) at = append_num(buf, cap, at, "rtt_ms", "%lld", (long long)r->rtt_ms);
-    if (r->has_stratum) at = append_num(buf, cap, at, "stratum", "%lld", (long long)r->stratum);
     if (r->has_ntp_server) at = append_field(buf, cap, at, "ntp_server", r->ntp_server);
     return at;
 }
@@ -291,7 +270,7 @@ int main(int argc, char **argv) {
     char err[CLOCK_ERR_MAX] = "";
     if (strcmp(action, "status") && strcmp(action, "set") && strcmp(action, "ntp")) {
         rep.action[0] = 0;
-        rc = fail_usage(&rep, "usage: clock status | set --epoch=SECONDS [--offset=MINUTES] | ntp [--server=HOST[:PORT]] [--offset=MINUTES] [--id=ID]");
+        rc = fail_usage(&rep, "usage: clock status | set --epoch=SECONDS [--offset=MINUTES] | ntp [--id=ID]");
         goto out;
     }
 
@@ -355,57 +334,30 @@ int main(int argc, char **argv) {
         }
         uint8_t payload[9];
         if (clock_payload(epoch, offset, payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
-        uint64_t prev = (uint64_t)time(NULL);
         if (clock_duss_set_date(payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         rep.ok = 1;
         rep.has_epoch = 1;
         rep.epoch = epoch;
         rep.has_offset = 1;
         rep.offset_minutes = offset;
-        rep.has_prev = 1;
-        rep.prev_epoch = prev;
-        rep.has_source = 1;
-        snprintf(rep.source, sizeof rep.source, "manual");
         home_update(1, "manual", epoch, offset, NULL);
     } else { /* ntp */
-        const char *server_arg = NULL;
-        int have_offset = 0, offset = 0;
         for (int i = 2; i < argc; i++) {
             const char *v;
             if (flag_value(argv[i], "--id", &v)) continue;
-            if (flag_value(argv[i], "--server", &v)) {
-                if (server_arg) { rc = fail_usage(&rep, "give --server once"); goto out; }
-                server_arg = v;
-            } else if (flag_value(argv[i], "--offset", &v)) {
-                if (have_offset++) { rc = fail_usage(&rep, "give --offset once"); goto out; }
-                if (parse_i32(v, &offset) != 0) { rc = fail_usage(&rep, "--offset must be minutes east of UTC"); goto out; }
-            } else {
-                char msg[160];
-                snprintf(msg, sizeof msg, "unknown ntp option %s", argv[i]);
-                rc = fail_usage(&rep, msg);
-                goto out;
-            }
-        }
-        char server[256];
-        if (server_arg) {
-            if (!*server_arg) { rc = fail_usage(&rep, "--server needs a hostname or address"); goto out; }
-            if (strlen(server_arg) >= sizeof server) { rc = fail_usage(&rep, "--server is too long"); goto out; }
-            snprintf(server, sizeof server, "%s", server_arg);
-        } else if (read_config_ntp(server, sizeof server, err, sizeof err) != 0) {
-            rc = fail_run(&rep, err, 1);
+            char msg[160];
+            snprintf(msg, sizeof msg, "unknown ntp option %s", argv[i]);
+            rc = fail_usage(&rep, msg);
             goto out;
         }
-        rep.has_server = 1;
-        snprintf(rep.server, sizeof rep.server, "%s", server);
-        if (!*server) { rc = fail_run(&rep, "the NTP server is empty: set it in the panel or tg config clock ntp_server=HOST", 1); goto out; }
-        if (!have_offset) {
-            if (clock_current_offset(&offset, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
-        }
-        uint64_t prev = (uint64_t)time(NULL);
+        char server[256];
+        if (read_config_ntp(server, sizeof server, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
+        if (!*server) { rc = fail_run(&rep, "the NTP server is empty: set it in the panel or with tg config clock ntp_server=HOST", 1); goto out; }
+        int offset = 0;
+        if (clock_current_offset(&offset, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         uint64_t epoch = 0;
         long rtt_ms = 0;
-        int stratum = 0;
-        if (clock_ntp_query(server, &epoch, &rtt_ms, &stratum, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
+        if (clock_ntp_query(server, &epoch, &rtt_ms, NULL, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         uint8_t payload[9];
         if (clock_payload(epoch, offset, payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         if (clock_duss_set_date(payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
@@ -414,14 +366,8 @@ int main(int argc, char **argv) {
         rep.epoch = epoch;
         rep.has_offset = 1;
         rep.offset_minutes = offset;
-        rep.has_prev = 1;
-        rep.prev_epoch = prev;
-        rep.has_source = 1;
-        snprintf(rep.source, sizeof rep.source, "ntp");
         rep.has_rtt = 1;
         rep.rtt_ms = rtt_ms;
-        rep.has_stratum = 1;
-        rep.stratum = stratum;
         home_update(1, "ntp", epoch, offset, NULL);
     }
 

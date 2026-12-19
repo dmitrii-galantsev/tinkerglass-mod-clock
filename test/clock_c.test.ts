@@ -26,18 +26,17 @@ before(() => {
 
 test("core: payload, formatting, duss_shell response parsing and NTP", () => {
   const out = execFileSync(CORE, { timeout: 15000 }).toString().trim().split("\n");
-  assert.deepEqual(out.slice(0, 8), [
+  assert.deepEqual(out.slice(0, 7), [
     "payload1=ea070c100d262798fe",
     "payload2000=d00701010000000000",
     "payload_bad_year=1",
     "payload_bad_offset=1",
     "local=2026-12-16 13:38:39",
-    "utc=2026-12-16 19:38:39",
     "labels=GMT-6,GMT+5:30",
     "duss_ok=1",
   ]);
-  assert.match(out[8], /^duss_result_error=1,.*result 1/);
-  assert.deepEqual(out.slice(9), [
+  assert.match(out[7], /^duss_result_error=1,.*result 1/);
+  assert.deepEqual(out.slice(8), [
     "duss_failed_count=1",
     "duss_no_route=1",
     "duss_wrong_len=1",
@@ -96,9 +95,6 @@ esac
   assert.equal(set.fields.action, "set");
   assert.equal(set.fields.epoch, "1797449919");
   assert.equal(set.fields.offset_minutes, "-360");
-  assert.equal(set.fields.local, "2026-12-16 13:38:39");
-  assert.equal(set.fields.utc, "2026-12-16 19:38:39");
-  assert.equal(set.fields.source, "manual");
   assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 2);
   const calls = readFileSync(log, "utf8").trim().split("\n");
   assert.equal(calls[0], "config 0 0 0x0e03 test diag");
@@ -113,7 +109,8 @@ esac
   assert.match(failed.fields.error, /result 1/);
   assert.match(readFileSync(join(run, "home"), "utf8"), /^tone=red\nvalue=Failed\ndetail=.*result 1.*\nshort=Error\n/);
 
-  const badNtp = runBin(env, ["ntp", "--server=bad host"], 1);
+  writeFileSync(join(root, "bad-ntp.conf"), "ntp_server=bad host\n");
+  const badNtp = runBin({ ...env, TG_CONFIG_FILE: join(root, "bad-ntp.conf") }, ["ntp"], 1);
   assert.equal(badNtp.fields.ok, "0");
   assert.match(badNtp.fields.error, /space or control/);
   assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 4, "a refused NTP server never reaches duss_shell");

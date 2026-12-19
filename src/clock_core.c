@@ -117,10 +117,6 @@ void clock_local_time(uint64_t epoch, int offset_minutes, char *out, size_t n) {
     format_time_at(epoch, offset_minutes, out, n);
 }
 
-void clock_utc_time(uint64_t epoch, char *out, size_t n) {
-    format_time_at(epoch, 0, out, n);
-}
-
 void clock_offset_label(int offset_minutes, char *out, size_t n) {
     int sign = offset_minutes < 0 ? -1 : 1;
     int abs = offset_minutes * sign;

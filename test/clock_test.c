@@ -55,8 +55,6 @@ int main(void) {
     char buf[64], label[32];
     clock_local_time(1797449919ULL, -360, buf, sizeof buf);
     printf("local=%s\n", buf);
-    clock_utc_time(1797449919ULL, buf, sizeof buf);
-    printf("utc=%s\n", buf);
     clock_offset_label(-360, label, sizeof label);
     clock_offset_label(330, buf, sizeof buf);
     printf("labels=%s,%s\n", label, buf);

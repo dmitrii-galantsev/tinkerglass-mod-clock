@@ -2,8 +2,8 @@
   import { onDestroy, onMount } from "svelte";
   import type { PanelClient } from "#tg/panel";
   import {
-    PANEL_ENTRY, PANEL_WAIT_MS, RESULT_PATH, describeTime, formatLocal, formatOffset, formatUtc, ntpServerError,
-    parseFields, parseLocal, parseOffset
+    NTP_SERVER_DEFAULT, PANEL_ENTRY, PANEL_WAIT_MS, RESULT_PATH, describeTime, formatOffset, formatUtc,
+    ntpServerError, parseFields
   } from "./clock";
 
   let { client }: { client: PanelClient } = $props();
@@ -16,8 +16,6 @@
   let now = $state(Date.now());
   let ntpServer = $state("");
   let savedServer = $state("");
-  let manualLocal = $state("");
-  let manualOffset = $state("");
   let busy = $state("");
   let error = $state("");
   let note = $state("");
@@ -50,7 +48,8 @@
       }
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
-    throw new Error(`the clock mod did not answer within ${Math.ceil(PANEL_WAIT_MS / 1000)} s${args[0] === "ntp" ? " (is the network up?)" : ""}`);
+    const hint = args[0] === "ntp" ? " (is the network up?)" : "";
+    throw new Error(`the clock mod did not answer within ${Math.ceil(PANEL_WAIT_MS / 1000)} s${hint}`);
   }
 
   function apply(fields: Record<string, string>) {
@@ -68,8 +67,6 @@
     try {
       const fields = await request(["status"]);
       apply(fields);
-      manualLocal = formatLocal(Number(fields.epoch), Number(fields.offset_minutes)).replace(" ", "T");
-      manualOffset = formatOffset(Number(fields.offset_minutes));
       if (fields.ntp_server !== undefined && !ntpServer) ntpServer = fields.ntp_server;
     } catch (e) {
       error = errText(e);
@@ -93,31 +90,6 @@
     }
   }
 
-  async function setManualTime(): Promise<void> {
-    error = "";
-    note = "";
-    const offsetText = manualOffset.trim();
-    const offset = offsetText ? parseOffset(offsetText) : epoch === null ? null : offsetMinutes;
-    if (offset === null) {
-      error = offsetText ? "The UTC offset must be ±HH:MM, for example -06:00." : "Enter a UTC offset, or Refresh to read the goggles' one.";
-      return;
-    }
-    const value = parseLocal(manualLocal.replace("T", " "), offset);
-    if (value === null) { error = "Enter a real date and time."; return; }
-    busy = "Setting the time…";
-    try {
-      const fields = await request(["set", `--epoch=${value}`, `--offset=${offset}`]);
-      apply(fields);
-      manualLocal = formatLocal(Number(fields.epoch), Number(fields.offset_minutes)).replace(" ", "T");
-      manualOffset = formatOffset(Number(fields.offset_minutes));
-      note = `Set to ${describeTime(Number(fields.epoch), Number(fields.offset_minutes))}.`;
-    } catch (e) {
-      error = errText(e);
-    } finally {
-      busy = "";
-    }
-  }
-
   async function syncNtp(): Promise<void> {
     error = "";
     note = "";
@@ -132,7 +104,8 @@
       }
       const fields = await request(["ntp"]);
       apply(fields);
-      note = `Synced from ${fields.server ?? server}${fields.rtt_ms !== undefined ? ` (${fields.rtt_ms} ms)` : ""}.`;
+      const rtt = fields.rtt_ms === undefined ? "" : ` (${fields.rtt_ms} ms)`;
+      note = `Synced from ${server}${rtt}.`;
     } catch (e) {
       error = errText(e);
     } finally {
@@ -144,7 +117,7 @@
   onMount(() => {
     timer = setInterval(() => { now = Date.now(); }, 500);
     void client.getConfig().then((c) => {
-      const s = c.ntp_server ?? String(manifest.config?.ntp_server?.default ?? "");
+      const s = c.ntp_server ?? NTP_SERVER_DEFAULT;
       ntpServer = s;
       savedServer = s;
     }).catch((e) => { error = errText(e); });
@@ -171,18 +144,6 @@
   </section>
 
   <section class="panel">
-    <h4>Set a date and time</h4>
-    <div class="row fields-row">
-      <label class="small">Local time
-        <input type="datetime-local" step="1" bind:value={manualLocal} disabled={!!busy} /></label>
-      <label class="small">UTC offset
-        <input type="text" class="offset" placeholder="-06:00" bind:value={manualOffset} disabled={!!busy} /></label>
-      <button type="button" onclick={() => void setManualTime()} disabled={!!busy}>Set time</button>
-    </div>
-    <p class="small muted">The time is local to the goggles' zone; changing the offset changes their timezone too.</p>
-  </section>
-
-  <section class="panel">
     <h4>NTP</h4>
     <div class="row fields-row">
       <label class="small">Server
@@ -206,7 +167,6 @@
   .fields-row { align-items: flex-end; }
   label.small { display: grid; gap: 4px; font-weight: 560; }
   input { padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: inherit; }
-  input.offset { width: 7em; }
   input.server { min-width: 13em; }
   .err { color: #b42318; }
 </style>
