@@ -205,6 +205,34 @@ printf 'resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\\n00 \\nfailed count:
   assert.equal(existsSync(join(tmp, "dji_mb_ctrl_test.flock")), false, "the flock file is removed after a readback failure");
 });
 
+test("program: a routing host that does not answer names the date service and the host", () => {
+  const root = join(TMP, "noroute");
+  const run = join(root, "run"), tmp = join(root, "tmp");
+  mkdirSync(run, { recursive: true });
+  mkdirSync(tmp, { recursive: true });
+  const fake = join(root, "duss_shell"), conf = join(root, "duss.conf");
+  writeFileSync(fake, `#!/bin/sh
+if [ "$1" = "config" ]; then
+  printf '0x0 0x0 0xe03 test diag\\n' > "$TG_CLOCK_DUSS_CONFIG"
+  touch "$TG_CLOCK_DUSS_TMP/dji_mb_ctrl_test.flock"
+  exit 0
+fi
+printf 'connector execute fail, ret=duss host no response\\n'
+exit 160
+`, { mode: 0o755 });
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH, TZ: "UTC", TG_RUN_DIR: run, TG_CONFIG_FILE: join(root, "clock.conf"),
+    TG_CLOCK_DUSS_SHELL: fake, TG_CLOCK_DUSS_CONFIG: conf, TG_CLOCK_DUSS_TMP: tmp,
+    TG_CLOCK_TEST_NOW: "1797449919",
+  };
+  const r = runBin(env, ["set", "--epoch=1797449919", "--offset=-360", "--id=n1"], 1);
+  assert.equal(r.fields.ok, "0");
+  assert.match(r.fields.error, /goggles' date service did not answer via routing host 0x0e03; the clock was not set/);
+  assert.doesNotMatch(r.fields.error, /Analog/i);
+  assert.equal(existsSync(conf), false, "the temporary config is removed");
+  assert.equal(existsSync(join(tmp, "dji_mb_ctrl_test.flock")), false, "the flock file is removed");
+});
+
 test("program: a FIFO at the config path does not block status", () => {
   const root = join(TMP, "fifo");
   const run = join(root, "run");

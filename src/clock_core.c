@@ -443,6 +443,12 @@ int clock_duss_set_date(const uint8_t payload[9], char *err, size_t en) {
     run_err[0] = 0;
     int send_rc = run_capture((char *const *)send_argv, out, sizeof out, timeout, run_err, sizeof run_err);
     if (send_rc != 0) {
+        if (strstr(out, "host no response") || strstr(run_err, "host no response") ||
+            strstr(out, "Connection refused") || strstr(run_err, "Connection refused")) {
+            clock_set_error(err, en, "the goggles' date service did not answer via routing host %s; the clock was not set",
+                            TG_DUSS_TARGET_HOST);
+            goto done;
+        }
         if (!run_err[0]) clock_set_error(run_err, sizeof run_err, "duss_shell msg_send failed");
         clock_set_error(err, en, "duss_shell msg_send failed: %s", run_err);
         goto done;
