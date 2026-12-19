@@ -3,7 +3,6 @@
 #define TG_CLOCK_CONTRACT_H
 
 #define TG_CLOCK_ID "clock"
-#define TG_CLOCK_BIN "clock"
 #define TG_CLOCK_RESULT_FILE "result"
 #define TG_CLOCK_HOME_FILE "home"
 #define TG_CLOCK_LOCK_FILE "lock"
@@ -25,6 +24,9 @@
 #define TG_DUSS_SET_DATE_ID "0x4a"
 #define TG_DUSS_CONFIG_MAX_BYTES 1024
 #define TG_DUSS_TIMEOUT_MS 8000
+#define TG_DUSS_TOLERANCE_S 2
+#define TG_DUSS_READBACK_TRIES 5
+#define TG_DUSS_READBACK_POLL_MS 500
 
 #define TG_PANEL_RESULT_PATH "/data/tinkerglass/run/clock/result"
 
