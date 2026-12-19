@@ -5,7 +5,7 @@
   "name": "Clock",
   "version": "0.1.0",
   "summary": "Set the goggles' date and time from the web panel or over NTP on the goggles.",
-  "description": "Sets the goggles' clock through DJI's own date service, which also writes the GFSK RTC, so the time survives a reboot. The web panel sets it to this computer's time and UTC offset, or syncs over NTP from the configured server; the console's Clock page has the Sync over NTP action. The goggles keep whole hours only, and the clock is checked after it is set.",
+  "description": "Sets the goggles' clock through DJI's own date service, which also writes the GFSK RTC, so the time survives a reboot. The web panel sets it to this computer's time and UTC offset or syncs it over NTP; the console's Clock page has Sync over NTP. The goggles keep whole hours only, and the clock is checked after it is set.",
   "authors": [
     "dmitrii-galantsev"
   ],
@@ -20,7 +20,7 @@
   "default": false,
   "maturity": "beta",
   "capabilities": [
-    "sets the clock through dji_sys's sys_event_set_date via duss_shell with a temporary config routed through the GFSK agent, updating the GFSK RTC and removing the temporary files afterwards",
+    "sets the clock through dji_sys's sys_event_set_date via duss_shell with a temporary config, updating the GFSK RTC and removing the temporary files afterwards",
     "sets the time from one UDP NTP response from ntp_server",
     "a status file in the mod's run folder for Home and its page"
   ],
@@ -28,8 +28,7 @@
     "bins": {
       "clock": {
         "src": [
-          "src/clock_core.c",
-          "src/clock_main.c"
+          "src/clock.c"
         ]
       }
     }
@@ -61,7 +60,7 @@
       "label": "NTP server",
       "default": "pool.ntp.org",
       "live": true,
-      "help": "Hostname or IPv4 address, optionally HOST:PORT. Used by Sync over NTP on the goggles and the panel."
+      "help": "Hostname or IPv4 address. Used by Sync over NTP on the goggles and in the panel."
     }
   },
   "home": {

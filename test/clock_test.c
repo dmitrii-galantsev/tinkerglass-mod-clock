@@ -1,135 +1,58 @@
-/* Host test driver for clock_core.c: payload, formatting, duss_shell response parsing and NTP. */
-#include <arpa/inet.h>
-#include <pthread.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
+/* Host driver for src/clock.c's pure parts: the date payload, duss_shell's answer and NTP replies. */
+#define CLOCK_TEST
+#pragma GCC diagnostic ignored "-Wunused-function"
+#include "../src/clock.c"
 
-#include "clock_core.h"
-
-static void print_hex(const char *name, const uint8_t *p, size_t n) {
+static void hex(const char *name, const uint8_t *p, size_t n) {
     printf("%s=", name);
     for (size_t i = 0; i < n; i++) printf("%02x", p[i]);
     putchar('\n');
 }
 
-static int g_server_fd = -1;
-static uint32_t g_server_sec = 1797449919u + TG_NTP_UNIX_OFFSET;
+static const char *duss(const char *len, const char *data, const char *count) {
+    static char text[256], err[ERR_MAX];
+    snprintf(text, sizeof text, "resp_msg: peer_host 0x1c01, resp_len %s, resp_data:\n%s \nfailed count: %s v3_flag:0 \n", len, data, count);
+    return duss_result(text, err) == 0 ? "ok" : err;
+}
 
-static void *server_thread(void *arg) {
-    (void)arg;
-    uint8_t req[128], resp[48];
-    struct sockaddr_in from;
-    socklen_t fl = sizeof from;
-    ssize_t n = recvfrom(g_server_fd, req, sizeof req, 0, (struct sockaddr *)&from, &fl);
-    if (n < 48) return NULL;
-    memset(resp, 0, sizeof resp);
-    resp[0] = (0u << 6) | (4u << 3) | 4u;   /* LI 0, version 4, server */
-    resp[1] = 2;                            /* stratum 2 */
-    memcpy(resp + 24, req + 40, 8);         /* originate = request transmit */
-    uint32_t sec = htonl(g_server_sec), frac = htonl(0x40000000u);   /* .25 s */
-    memcpy(resp + 40, &sec, 4);
-    memcpy(resp + 44, &frac, 4);
-    sendto(g_server_fd, resp, sizeof resp, 0, (struct sockaddr *)&from, fl);
-    return NULL;
+/* A reply to req with the given mode, stratum and transmit seconds; the fraction is one half. */
+static const char *ntp(const uint8_t req[48], int mode, int stratum, uint32_t sec, int echo, long long *epoch) {
+    static char err[ERR_MAX];
+    uint8_t r[48] = { (uint8_t)(4 << 3 | mode), (uint8_t)stratum };
+    if (echo) memcpy(r + 24, req + 40, 8);
+    for (int i = 0; i < 4; i++) r[40 + i] = (uint8_t)(sec >> (24 - 8 * i));
+    r[44] = 0x80;
+    return ntp_reply(req, r, sizeof r, epoch, err) == 0 ? "ok" : err;
 }
 
 int main(void) {
-    char err[CLOCK_ERR_MAX] = "";
-    uint8_t payload[9];
+    uint8_t pl[9], req[48] = { 0 };
+    char err[ERR_MAX], shown[48];
+    long long epoch = 0;
 
-    if (clock_payload(1797449919ULL, -360, payload, err, sizeof err) == 0)
-        print_hex("payload1", payload, sizeof payload);
-    else
-        printf("payload1_error=%s\n", err);
+    payload(1797449919, -360, pl, err);
+    hex("payload", pl, sizeof pl);
+    payload(1797449919, 330, pl, err);
+    hex("payload_positive", pl, sizeof pl);
+    printf("bad_year=%d bad_offset=%d before_1970=%d\n", payload(4102444800, 0, pl, err), payload(1797449919, 900, pl, err),
+           payload(0, -60, pl, err));
+    printf("whole_hours=%lld,%lld,%lld\n", whole_hours(330), whole_hours(-210), whole_hours(60));
+    format_time(1797449919, -360, shown, sizeof shown);
+    printf("shown=%s\n", shown);
 
-    if (clock_payload(946684800ULL, 0, payload, err, sizeof err) == 0)
-        print_hex("payload2000", payload, sizeof payload);
-    else
-        printf("payload2000_error=%s\n", err);
+    printf("duss=%s\n", duss("1", "00", "0/1"));
+    printf("duss=%s\n", duss("1", "01", "0/1"));
+    printf("duss=%s\n", duss("1", "00", "1/1"));
+    printf("duss=%s\n", duss("2", "00", "0/1"));
 
-    printf("payload_bad_year=%d\n", clock_payload(4102444800ULL, 0, payload, err, sizeof err) != 0 ? 1 : 0);
-    printf("payload_bad_offset=%d\n", clock_payload(1797449919ULL, 900, payload, err, sizeof err) != 0 ? 1 : 0);
-    printf("whole_hours=%d,%d\n", clock_whole_hours(330), clock_whole_hours(-210));
-
-    char buf[64], label[32];
-    clock_local_time(1797449919ULL, -360, buf, sizeof buf);
-    printf("local=%s\n", buf);
-    clock_offset_label(-360, label, sizeof label);
-    clock_offset_label(330, buf, sizeof buf);
-    printf("labels=%s,%s\n", label, buf);
-
-    const char *ok_output =
-        "resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\n"
-        "00 \n"
-        "msg_send end: msg_send to 0x1c01 use msg_id 0x4a, length 9, data ea070c100d262798fe\n"
-        "failed count: 0/1 v3_flag:0 \n";
-    const char *bad_result =
-        "resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\n"
-        "01 \n"
-        "failed count: 0/1 v3_flag:0 \n";
-    const char *failed_count =
-        "resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\n"
-        "00 \n"
-        "failed count: 1/1 v3_flag:0 \n";
-    const char *wrong_len =
-        "resp_msg: peer_host 0x1c01, resp_len 2, resp_data:\n"
-        "00 00 \n"
-        "failed count: 0/1 v3_flag:0 \n";
-    const char *no_len =
-        "resp_msg: peer_host 0x1c01, resp_data:\n"
-        "00 \n"
-        "failed count: 0/1 v3_flag:0 \n";
-    const char *no_route =
-        "route error -1007: Can't find route table vector when find route item 0000:1c01\n"
-        "failed count: 1/1 v3_flag:0 \n";
-    printf("duss_ok=%d\n", clock_duss_parse_output(ok_output, err, sizeof err) == 0 ? 1 : 0);
-    printf("duss_result_error=%d,%s\n", clock_duss_parse_output(bad_result, err, sizeof err) != 0 ? 1 : 0, err);
-    printf("duss_failed_count=%d\n", clock_duss_parse_output(failed_count, err, sizeof err) != 0 ? 1 : 0);
-    printf("duss_no_route=%d\n", clock_duss_parse_output(no_route, err, sizeof err) != 0 ? 1 : 0);
-    printf("duss_wrong_len=%d\n", clock_duss_parse_output(wrong_len, err, sizeof err) != 0 ? 1 : 0);
-    printf("duss_no_len=%d\n", clock_duss_parse_output(no_len, err, sizeof err) != 0 ? 1 : 0);
-
-    g_server_fd = socket(AF_INET, SOCK_DGRAM, 0);
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof addr);
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0;
-    if (bind(g_server_fd, (struct sockaddr *)&addr, sizeof addr) != 0) {
-        printf("ntp_server_bind=0\n");
-        return 0;
-    }
-    socklen_t al = sizeof addr;
-    getsockname(g_server_fd, (struct sockaddr *)&addr, &al);
-    char server[64];
-    snprintf(server, sizeof server, "127.0.0.1:%u", (unsigned)ntohs(addr.sin_port));
-    pthread_t th;
-    if (pthread_create(&th, NULL, server_thread, NULL) != 0) {
-        printf("ntp_thread=0\n");
-        return 0;
-    }
-    uint64_t epoch = 0;
-    long rtt = 0;
-    int stratum = 0;
-    int ntp_rc = clock_ntp_query(server, &epoch, &rtt, &stratum, err, sizeof err);
-    pthread_join(th, NULL);
-    if (ntp_rc == 0) printf("ntp=%llu,%d\n", (unsigned long long)epoch, stratum);
-    else printf("ntp_error=%s\n", err);
-    const char *bad = "bad host";
-    printf("ntp_bad_server=%d,%s\n", clock_ntp_query(bad, &epoch, &rtt, &stratum, err, sizeof err) != 0 ? 1 : 0, err);
-
-    /* NTP era 1: 2040-01-01 00:00:00 UTC wraps the 32-bit seconds field. */
-    g_server_sec = (uint32_t)(2208988800ULL + TG_NTP_UNIX_OFFSET);
-    if (pthread_create(&th, NULL, server_thread, NULL) != 0) {
-        printf("ntp_era1=0\n");
-    } else {
-        ntp_rc = clock_ntp_query(server, &epoch, &rtt, &stratum, err, sizeof err);
-        pthread_join(th, NULL);
-        if (ntp_rc == 0) printf("ntp_era1=%llu,%d\n", (unsigned long long)epoch, stratum);
-        else printf("ntp_era1_error=%s\n", err);
-    }
-    close(g_server_fd);
+    memcpy(req + 40, "\x01\x02\x03\x04\x00\x00\x00\x00", 8);
+    const char *r = ntp(req, 4, 2, 1797449919u + 2208988800u, 1, &epoch);
+    printf("ntp=%s,%lld\n", r, epoch);
+    r = ntp(req, 4, 2, 123010304u, 1, &epoch);
+    printf("ntp_2040=%s,%lld\n", r, epoch);
+    printf("ntp_mode=%s\n", ntp(req, 3, 2, 1, 1, &epoch));
+    printf("ntp_stratum=%s\n", ntp(req, 4, 0, 1, 1, &epoch));
+    printf("ntp_echo=%s\n", ntp(req, 4, 2, 1, 0, &epoch));
+    printf("ntp_empty=%s\n", ntp(req, 4, 2, 0, 1, &epoch));
     return 0;
 }

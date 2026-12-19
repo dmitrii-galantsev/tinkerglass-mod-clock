@@ -1,5 +1,5 @@
 {
-  "$comment": "The clock mod's values (src/*.c, web/clock.ts). DUSS is dji_sys's sys_event_set_date: a 9-byte local time and UTC offset payload sent through duss_shell from a host that can route to dji_sys on glass:1.",
+  "$comment": "The clock mod's values (src/clock.c, web/Panel.svelte). DUSS is dji_sys's sys_event_set_date: a 9-byte local time and UTC offset payload sent through duss_shell from a host that can route to dji_sys on glass:1.",
   "clock": {
     "id": "clock",
     "result_file": "result",
@@ -29,7 +29,7 @@
     "readback_poll_ms": 500
   },
   "panel": {
-    "$comment": "The result file the standalone panel reads after launching the program: the platform contract's paths.run and the mod id joined for run/clock. The SDK's panelPaths has only stockBackground (no run root yet), so the path lives here until panelPaths.runRoot exists.",
+    "$comment": "The result file the panel reads after launching the program: the platform's run folder and the mod id. The SDK's panelPaths has no run root yet.",
     "result_path": "/data/tinkerglass/run/clock/result"
   },
   "ntp": {
@@ -40,7 +40,6 @@
     "stratum_max": 15
   },
   "time": {
-    "year_min": 1970,
     "year_max": 2099,
     "offset_limit_minutes": 840
   }
