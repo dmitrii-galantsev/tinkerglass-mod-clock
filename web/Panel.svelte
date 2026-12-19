@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { panelPaths, type PanelClient } from "#tg/panel";
+  import type { PanelClient } from "#tg/panel";
   import {
-    PANEL_ENTRY, PANEL_WAIT_MS, RESULT_FILE, describeTime, formatLocal, formatOffset, formatUtc, ntpServerError,
+    PANEL_ENTRY, PANEL_WAIT_MS, RESULT_PATH, describeTime, formatLocal, formatOffset, formatUtc, ntpServerError,
     parseFields, parseLocal, parseOffset
   } from "./clock";
 
   let { client }: { client: PanelClient } = $props();
   const manifest = client.manifest;
-  const resultPath = `${panelPaths.runRoot}/${manifest.id}/${RESULT_FILE}`;
+  const resultPath = RESULT_PATH;
 
   let epoch = $state<number | null>(null);
   let offsetMinutes = $state(0);

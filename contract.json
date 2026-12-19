@@ -26,6 +26,10 @@
     "config_max_bytes": 1024,
     "timeout_ms": 8000
   },
+  "panel": {
+    "$comment": "The result file the standalone panel reads after launching the program: the platform contract's paths.run and the mod id joined for run/clock. The SDK's panelPaths has only stockBackground (no run root yet), so the path lives here until panelPaths.runRoot exists.",
+    "result_path": "/data/tinkerglass/run/clock/result"
+  },
   "ntp": {
     "server_default": "pool.ntp.org",
     "port": 123,

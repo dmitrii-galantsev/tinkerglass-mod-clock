@@ -5,7 +5,8 @@ import manifest from "../mod.json" with { type: "json" };
 
 /** Manifest index of the hidden entry the panel launches (menu[1] in mod.json). */
 export const PANEL_ENTRY = 1;
-export const RESULT_FILE = contract.clock.result_file;
+/** run/clock/result: in contract.json because the SDK's panelPaths has no run root yet. */
+export const RESULT_PATH = contract.panel.result_path;
 export const NTP_SERVER_DEFAULT = manifest.config.ntp_server.default;
 export const YEAR_MIN = contract.time.year_min;
 export const YEAR_MAX = contract.time.year_max;

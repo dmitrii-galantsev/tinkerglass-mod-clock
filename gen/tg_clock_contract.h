@@ -26,6 +26,8 @@
 #define TG_DUSS_CONFIG_MAX_BYTES 1024
 #define TG_DUSS_TIMEOUT_MS 8000
 
+#define TG_PANEL_RESULT_PATH "/data/tinkerglass/run/clock/result"
+
 #define TG_NTP_SERVER_DEFAULT "pool.ntp.org"
 #define TG_NTP_PORT 123
 #define TG_NTP_TIMEOUT_MS 4000
