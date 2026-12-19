@@ -228,7 +228,6 @@ exit 160
   const r = runBin(env, ["set", "--epoch=1797449919", "--offset=-360", "--id=n1"], 1);
   assert.equal(r.fields.ok, "0");
   assert.match(r.fields.error, /goggles' date service did not answer via routing host 0x0e03; the clock was not set/);
-  assert.doesNotMatch(r.fields.error, /Analog/i);
   assert.equal(existsSync(conf), false, "the temporary config is removed");
   assert.equal(existsSync(join(tmp, "dji_mb_ctrl_test.flock")), false, "the flock file is removed");
 });

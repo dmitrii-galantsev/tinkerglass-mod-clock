@@ -2,7 +2,6 @@
   "$comment": "The clock mod's values (src/*.c, web/clock.ts). DUSS is dji_sys's sys_event_set_date: a 9-byte local time and UTC offset payload sent through duss_shell from a host that can route to dji_sys on glass:1.",
   "clock": {
     "id": "clock",
-    "bin": "clock",
     "result_file": "result",
     "home_file": "home",
     "lock_file": "lock",

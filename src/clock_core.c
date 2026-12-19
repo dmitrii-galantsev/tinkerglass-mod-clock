@@ -28,18 +28,25 @@ long long clock_mono_ms(void) {
     return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
 }
 
+void clock_sanitize(char *dst, size_t cap, const char *src) {
+    if (!dst || !cap) return;
+    size_t at = 0;
+    if (src) {
+        for (const unsigned char *p = (const unsigned char *)src; *p && at + 1 < cap; p++) {
+            unsigned char c = *p;
+            dst[at++] = (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
+        }
+    }
+    dst[at] = 0;
+}
+
 void clock_set_error(char *err, size_t en, const char *fmt, ...) {
     if (!err || !en) return;
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(err, en, fmt, ap);
     va_end(ap);
-}
-
-static void sanitize_error(char *err, size_t en) {
-    if (!err || !en) return;
-    for (char *c = err; *c; c++)
-        if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = ' ';
+    clock_sanitize(err, en, err);
 }
 
 const char *clock_duss_shell_path(void) {
@@ -466,7 +473,6 @@ done:
         unlink(conf);
     }
     cleanup_flocks(since);
-    if (err) sanitize_error(err, en);
     return rc;
 }
 

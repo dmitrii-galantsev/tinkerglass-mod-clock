@@ -17,6 +17,7 @@ enum { CLOCK_EXIT_OK = 0, CLOCK_EXIT_FAIL = 1, CLOCK_EXIT_USAGE = 2 };
 
 long long clock_mono_ms(void);
 void clock_set_error(char *err, size_t en, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+void clock_sanitize(char *dst, size_t cap, const char *src);
 
 int clock_payload(uint64_t epoch, int offset_minutes, uint8_t out[9], char *err, size_t en);
 void clock_local_time(uint64_t epoch, int offset_minutes, char *out, size_t n);

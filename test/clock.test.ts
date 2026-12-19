@@ -14,7 +14,7 @@ test("the manifest and contract agree with the panel and the C program", () => {
   assert.equal(validated.id, "clock");
   assert.equal(validated.web?.panel, "web/Panel.svelte");
   assert.equal(manifest.menu[PANEL_ENTRY].kind, "hidden");
-  assert.equal(manifest.menu[PANEL_ENTRY].run, contract.clock.bin);
+  assert.equal(manifest.menu[PANEL_ENTRY].run, "clock");
   assert.equal(manifest.config.ntp_server.default, NTP_SERVER_DEFAULT);
   assert.equal(contract.ntp.server_default, NTP_SERVER_DEFAULT);
   assert.equal(contract.clock.id, manifest.id);

@@ -62,7 +62,7 @@ export function formatUtc(epoch: number): string {
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export function weekday(epoch: number, offsetMinutes: number): string {
+function weekday(epoch: number, offsetMinutes: number): string {
   return WEEKDAYS[new Date((epoch + offsetMinutes * 60) * 1000).getUTCDay()] ?? "?";
 }
 

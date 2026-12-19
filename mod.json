@@ -4,8 +4,8 @@
   "id": "clock",
   "name": "Clock",
   "version": "0.1.0",
-  "summary": "Set the goggles' date and time from the web panel or NTP on the goggles, alongside the platform's tg clock.",
-  "description": "Sets the goggles' clock through DJI's own date service, which also writes the GFSK RTC, so the time survives a reboot. The web panel sets it to this computer's time, a chosen local time and UTC offset, or asks the goggles to read it from an NTP server; the console's Clock page has the NTP sync as an action. The platform's tg clock (PR #273) sets the clock the same way and works alongside this mod. The existing timezone offset is kept unless one is given.",
+  "summary": "Set the goggles' date and time from the web panel or over NTP on the goggles.",
+  "description": "Sets the goggles' clock through DJI's own date service, which also writes the GFSK RTC, so the time survives a reboot. The web panel sets it to this computer's time and UTC offset, or syncs over NTP from the configured server; the console's Clock page has the Sync over NTP action. The goggles keep whole hours only, and the clock is checked after it is set.",
   "authors": [
     "dmitrii-galantsev"
   ],
@@ -20,9 +20,9 @@
   "default": false,
   "maturity": "beta",
   "capabilities": [
-    "calls DJI's duss_shell with a temporary config to send sys_event_set_date and updates the GFSK RTC, removing the temporary files afterwards",
-    "reads one UDP NTP response from ntp_server and uses it to set the clock",
-    "a status file in this mod's run folder for Home and its page"
+    "sets the clock through dji_sys's sys_event_set_date via duss_shell with a temporary config routed through the GFSK agent, updating the GFSK RTC and removing the temporary files afterwards",
+    "sets the time from one UDP NTP response from ntp_server",
+    "a status file in the mod's run folder for Home and its page"
   ],
   "build": {
     "bins": {
@@ -48,7 +48,7 @@
     },
     {
       "label": "Clock",
-      "subtitle": "Set or sync the clock",
+      "subtitle": "For panel and launch requests",
       "run": "clock",
       "args": [],
       "priority": 310,
@@ -69,7 +69,7 @@
     "glyph": "settings",
     "status": "home",
     "idle": "Not synced",
-    "hint": "Set the clock from its page or tg clock"
+    "hint": "Set the clock from the panel or Sync over NTP"
   },
   "page": {
     "status": true

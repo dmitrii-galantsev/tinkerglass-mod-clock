@@ -5,13 +5,11 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -50,22 +48,10 @@ static int join_path(char *out, size_t n, const char *dir, const char *name) {
     return snprintf(out, n, "%s/%s", dir, name) < (int)n ? 0 : -1;
 }
 
-static void sanitize_copy(char *dst, size_t cap, const char *src) {
-    if (!cap) return;
-    size_t at = 0;
-    if (src) {
-        for (const unsigned char *p = (const unsigned char *)src; *p && at + 1 < cap; p++) {
-            unsigned char c = *p;
-            dst[at++] = (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
-        }
-    }
-    dst[at] = 0;
-}
-
 static size_t append_field(char *buf, size_t cap, size_t at, const char *key, const char *value) {
     if (!buf || at >= cap) return at;
     char clean[320];
-    sanitize_copy(clean, sizeof clean, value);
+    clock_sanitize(clean, sizeof clean, value);
     int n = snprintf(buf + at, cap - at, "%s=%s\n", key, clean);
     if (n < 0) return at;
     return (size_t)n >= cap - at ? cap : at + (size_t)n;
@@ -118,7 +104,7 @@ static void home_update(int ok, const char *source, uint64_t epoch, int offset_m
         snprintf(text, sizeof text, "tone=green\nvalue=%s\ndetail=%s %s\nshort=Synced\n", value, local, label);
     } else {
         char detail[TG_STATUS_TEXT];
-        sanitize_copy(detail, sizeof detail, err && *err ? err : "failed");
+        clock_sanitize(detail, sizeof detail, err && *err ? err : "failed");
         snprintf(text, sizeof text, "tone=red\nvalue=Failed\ndetail=%s\nshort=Error\n", detail);
     }
     tg_status_store(path, text);
@@ -239,13 +225,13 @@ static int valid_id(const char *s) {
 
 static int fail_usage(report_t *r, const char *msg) {
     r->ok = 0;
-    sanitize_copy(r->error, sizeof r->error, msg);
+    clock_sanitize(r->error, sizeof r->error, msg);
     return CLOCK_EXIT_USAGE;
 }
 
 static int fail_run(report_t *r, const char *msg, int do_home) {
     r->ok = 0;
-    sanitize_copy(r->error, sizeof r->error, msg);
+    clock_sanitize(r->error, sizeof r->error, msg);
     if (do_home) home_update(0, NULL, 0, 0, r->error);
     return CLOCK_EXIT_FAIL;
 }
