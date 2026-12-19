@@ -3,7 +3,7 @@
   import type { PanelClient } from "#tg/panel";
   import {
     NTP_SERVER_DEFAULT, PANEL_ENTRY, PANEL_WAIT_MS, RESULT_PATH, describeTime, formatOffset, formatUtc,
-    ntpServerError, parseFields
+    ntpServerError, parseFields, wholeHours
   } from "./clock";
 
   let { client }: { client: PanelClient } = $props();
@@ -21,6 +21,9 @@
   let note = $state("");
 
   const current = $derived(epoch === null ? null : Math.floor((now + biasMs) / 1000));
+  const hostOffsetMinutes = $derived(-new Date(now).getTimezoneOffset());
+  const hostOffset = $derived(wholeHours(hostOffsetMinutes));
+  const hostHasMinutes = $derived(hostOffsetMinutes % 60 !== 0);
   const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   let seq = 0;
@@ -80,7 +83,9 @@
     error = "";
     note = "";
     try {
-      const fields = await request(["set", `--epoch=${Math.floor(Date.now() / 1000)}`]);
+      const offset = wholeHours(-new Date().getTimezoneOffset());
+      const epoch = Math.floor(Date.now() / 1000);
+      const fields = await request(["set", `--epoch=${epoch}`, `--offset=${offset}`]);
       apply(fields);
       note = `Set to ${describeTime(Number(fields.epoch), Number(fields.offset_minutes))}.`;
     } catch (e) {
@@ -141,6 +146,10 @@
     <div class="row">
       <button type="button" onclick={() => void setDeviceTime()} disabled={!!busy}>Set to this device's time</button>
     </div>
+    <p class="small muted">Don't sync while recording or flying.</p>
+    {#if hostHasMinutes}
+      <p class="small muted">The goggles keep whole hours only: this device's {formatOffset(hostOffsetMinutes)} will set {formatOffset(hostOffset)}.</p>
+    {/if}
   </section>
 
   <section class="panel">

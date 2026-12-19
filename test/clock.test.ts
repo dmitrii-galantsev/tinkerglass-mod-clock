@@ -6,7 +6,7 @@ import manifest from "../mod.json" with { type: "json" };
 import contract from "../contract.json" with { type: "json" };
 import {
   describeTime, formatOffset, formatUtc, NTP_SERVER_DEFAULT, PANEL_ENTRY, PANEL_WAIT_MS, ntpServerError,
-  parseFields, parseNtpServer
+  parseFields, parseNtpServer, wholeHours
 } from "../web/clock.ts";
 
 test("the manifest and contract agree with the panel and the C program", () => {
@@ -28,6 +28,9 @@ test("time text for the panel and configured offset", () => {
   assert.equal(formatUtc(1797449919), "2026-12-16 19:38:39");
   assert.equal(formatOffset(-360), "-06:00");
   assert.equal(formatOffset(330), "+05:30");
+  assert.equal(wholeHours(330), 300);
+  assert.equal(wholeHours(-210), -180);
+  assert.equal(wholeHours(60), 60);
 });
 
 test("key=value parsing and NTP server names", () => {

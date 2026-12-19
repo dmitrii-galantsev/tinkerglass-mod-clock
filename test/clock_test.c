@@ -51,6 +51,7 @@ int main(void) {
 
     printf("payload_bad_year=%d\n", clock_payload(4102444800ULL, 0, payload, err, sizeof err) != 0 ? 1 : 0);
     printf("payload_bad_offset=%d\n", clock_payload(1797449919ULL, 900, payload, err, sizeof err) != 0 ? 1 : 0);
+    printf("whole_hours=%d,%d\n", clock_whole_hours(330), clock_whole_hours(-210));
 
     char buf[64], label[32];
     clock_local_time(1797449919ULL, -360, buf, sizeof buf);

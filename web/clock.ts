@@ -27,6 +27,8 @@ export function parseFields(text: string): Record<string, string> {
   return out;
 }
 
+export const wholeHours = (minutes: number) => Math.trunc(minutes / 60) * 60;
+
 export function formatOffset(minutes: number): string {
   if (!Number.isInteger(minutes)) throw new Error("offset is not an integer");
   const sign = minutes < 0 ? "-" : "+";

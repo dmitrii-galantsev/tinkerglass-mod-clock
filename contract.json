@@ -24,7 +24,10 @@
     "cmd_set": "0x0",
     "set_date_id": "0x4a",
     "config_max_bytes": 1024,
-    "timeout_ms": 8000
+    "timeout_ms": 8000,
+    "tolerance_s": 2,
+    "readback_tries": 5,
+    "readback_poll_ms": 500
   },
   "panel": {
     "$comment": "The result file the standalone panel reads after launching the program: the platform contract's paths.run and the mod id joined for run/clock. The SDK's panelPaths has only stockBackground (no run root yet), so the path lives here until panelPaths.runRoot exists.",

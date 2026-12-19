@@ -26,17 +26,18 @@ before(() => {
 
 test("core: payload, formatting, duss_shell response parsing and NTP", () => {
   const out = execFileSync(CORE, { timeout: 15000 }).toString().trim().split("\n");
-  assert.deepEqual(out.slice(0, 7), [
+  assert.deepEqual(out.slice(0, 8), [
     "payload1=ea070c100d262798fe",
     "payload2000=d00701010000000000",
     "payload_bad_year=1",
     "payload_bad_offset=1",
+    "whole_hours=300,-180",
     "local=2026-12-16 13:38:39",
     "labels=GMT-6,GMT+5:30",
     "duss_ok=1",
   ]);
-  assert.match(out[7], /^duss_result_error=1,.*result 1/);
-  assert.deepEqual(out.slice(8), [
+  assert.match(out[8], /^duss_result_error=1,.*result 1/);
+  assert.deepEqual(out.slice(9), [
     "duss_failed_count=1",
     "duss_no_route=1",
     "duss_wrong_len=1",
@@ -79,6 +80,7 @@ esac
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, TZ: "UTC", TG_RUN_DIR: run, TG_CONFIG_FILE: join(root, "clock.conf"),
     TG_CLOCK_DUSS_SHELL: fake, TG_CLOCK_DUSS_CONFIG: conf, TG_CLOCK_DUSS_TMP: tmp, TG_TEST_LOG: log,
+    TG_CLOCK_TEST_NOW: "1797449919",
   };
 
   const status = runBin(env, ["status", "--id=s1"]);
@@ -140,6 +142,7 @@ fi
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH, TZ: "UTC", TG_RUN_DIR: run, TG_CONFIG_FILE: join(root, "clock.conf"),
     TG_CLOCK_DUSS_SHELL: fake, TG_CLOCK_DUSS_CONFIG: conf, TG_CLOCK_DUSS_TMP: tmp,
+    TG_CLOCK_TEST_NOW: "1797449919",
   };
 
   const set = runBin(env, ["set", "--epoch=1797449919", "--offset=-360", "--id=r1"]);
@@ -166,6 +169,40 @@ fi
   assert.equal(missing.fields.ok, "0");
   assert.match(missing.fields.error, /cannot configure duss_shell/);
   assert.match(missing.fields.error, /No such file or directory/);
+});
+
+test("program: whole-hour zones and the readback check", () => {
+  const root = join(TMP, "verify");
+  const run = join(root, "run"), tmp = join(root, "tmp");
+  mkdirSync(run, { recursive: true });
+  mkdirSync(tmp, { recursive: true });
+  const log = join(root, "argv.log"), fake = join(root, "duss_shell"), conf = join(root, "duss.conf");
+  writeFileSync(fake, `#!/bin/sh
+printf '%s\\n' "$*" >> "$TG_TEST_LOG"
+if [ "$1" = "config" ]; then
+  printf '0x0 0x0 0xe03 test diag\\n' > "$TG_CLOCK_DUSS_CONFIG"
+  touch "$TG_CLOCK_DUSS_TMP/dji_mb_ctrl_test.flock"
+  exit 0
+fi
+printf 'resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\\n00 \\nfailed count: 0/1 v3_flag:0 \\n'
+`, { mode: 0o755 });
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH, TZ: "UTC", TG_RUN_DIR: run, TG_CONFIG_FILE: join(root, "clock.conf"),
+    TG_CLOCK_DUSS_SHELL: fake, TG_CLOCK_DUSS_CONFIG: conf, TG_CLOCK_DUSS_TMP: tmp, TG_TEST_LOG: log,
+  };
+  const set = runBin({ ...env, TG_CLOCK_TEST_NOW: "1797449919" }, ["set", "--epoch=1797449919", "--offset=-330", "--id=w1"]);
+  assert.equal(set.fields.ok, "1");
+  assert.equal(set.fields.offset_minutes, "-300");
+  const calls = readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(calls[1], "0x0 msg_send host_id=0x1c01 cmd_set=0x0 cmd_id=0x4a data=0xea070c100e2627d4fe");
+  assert.equal(existsSync(conf), false, "the temporary config is removed");
+  assert.equal(existsSync(join(tmp, "dji_mb_ctrl_test.flock")), false, "the flock file is removed");
+
+  const stuck = runBin({ ...env, TG_CLOCK_TEST_NOW: "1797440000" }, ["set", "--epoch=1797449919", "--offset=-360", "--id=w2"], 1);
+  assert.equal(stuck.fields.ok, "0");
+  assert.match(stuck.fields.error, /the goggles accepted the time, but their clock shows \d{4}-\d{2}-\d{2} /);
+  assert.equal(existsSync(conf), false, "the temporary config is removed after a readback failure");
+  assert.equal(existsSync(join(tmp, "dji_mb_ctrl_test.flock")), false, "the flock file is removed after a readback failure");
 });
 
 test("program: a FIFO at the config path does not block status", () => {

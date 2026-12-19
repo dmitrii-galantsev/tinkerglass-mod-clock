@@ -141,6 +141,45 @@ int clock_current_offset(int *minutes, char *err, size_t en) {
     return 0;
 }
 
+int clock_whole_hours(int minutes) {
+    return (minutes / 60) * 60;
+}
+
+static int system_epoch(uint64_t *out) {
+#ifdef TG_CLOCK_HOST_TEST
+    const char *v = getenv("TG_CLOCK_TEST_NOW");
+    if (v && *v) {
+        char *end = NULL;
+        errno = 0;
+        unsigned long long n = strtoull(v, &end, 10);
+        if (errno == ERANGE || !end || *end) return -1;
+        *out = (uint64_t)n;
+        return 0;
+    }
+#endif
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return -1;
+    *out = (uint64_t)ts.tv_sec;
+    return 0;
+}
+
+int clock_verify_time(uint64_t expected_epoch, int offset_minutes, char *err, size_t en) {
+    uint64_t now = 0;
+    for (int i = 0; i < TG_DUSS_READBACK_TRIES; i++) {
+        if (system_epoch(&now) != 0) {
+            clock_set_error(err, en, "cannot read the system clock");
+            return -1;
+        }
+        int64_t diff = (int64_t)now - (int64_t)expected_epoch;
+        if (diff >= -TG_DUSS_TOLERANCE_S && diff <= TG_DUSS_TOLERANCE_S) return 0;
+        if (i + 1 < TG_DUSS_READBACK_TRIES) usleep(TG_DUSS_READBACK_POLL_MS * 1000);
+    }
+    char local[32];
+    clock_local_time(now, offset_minutes, local, sizeof local);
+    clock_set_error(err, en, "the goggles accepted the time, but their clock shows %s", local);
+    return -1;
+}
+
 /* Spawn argv, capture stdout and stderr together, wait at most timeout_ms. Returns the exit status,
  * or -1 with err set for a timeout, signal, or failed spawn. */
 static int run_capture(char *const argv[], char *out, size_t outn, int timeout_ms, char *err, size_t en) {

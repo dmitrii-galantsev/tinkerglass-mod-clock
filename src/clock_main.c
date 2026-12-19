@@ -270,7 +270,7 @@ int main(int argc, char **argv) {
     char err[CLOCK_ERR_MAX] = "";
     if (strcmp(action, "status") && strcmp(action, "set") && strcmp(action, "ntp")) {
         rep.action[0] = 0;
-        rc = fail_usage(&rep, "usage: clock status | set --epoch=SECONDS [--offset=MINUTES] | ntp [--id=ID]");
+        rc = fail_usage(&rep, "usage: clock status | set --epoch=SECONDS --offset=MINUTES | ntp [--id=ID]");
         goto out;
     }
 
@@ -328,13 +328,12 @@ int main(int argc, char **argv) {
                 goto out;
             }
         }
-        if (!have_epoch) { rc = fail_usage(&rep, "set needs --epoch=SECONDS (use tg clock set for local or UTC times)"); goto out; }
-        if (!have_offset) {
-            if (clock_current_offset(&offset, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
-        }
+        if (!have_epoch || !have_offset) { rc = fail_usage(&rep, "set needs --epoch=SECONDS --offset=MINUTES"); goto out; }
+        offset = clock_whole_hours(offset);
         uint8_t payload[9];
         if (clock_payload(epoch, offset, payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         if (clock_duss_set_date(payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
+        if (clock_verify_time(epoch, offset, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         rep.ok = 1;
         rep.has_epoch = 1;
         rep.epoch = epoch;
@@ -355,12 +354,14 @@ int main(int argc, char **argv) {
         if (!*server) { rc = fail_run(&rep, "the NTP server is empty: set it in the panel or with tg config clock ntp_server=HOST", 1); goto out; }
         int offset = 0;
         if (clock_current_offset(&offset, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
+        offset = clock_whole_hours(offset);
         uint64_t epoch = 0;
         long rtt_ms = 0;
         if (clock_ntp_query(server, &epoch, &rtt_ms, NULL, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         uint8_t payload[9];
         if (clock_payload(epoch, offset, payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         if (clock_duss_set_date(payload, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
+        if (clock_verify_time(epoch, offset, err, sizeof err) != 0) { rc = fail_run(&rep, err, 1); goto out; }
         rep.ok = 1;
         rep.has_epoch = 1;
         rep.epoch = epoch;

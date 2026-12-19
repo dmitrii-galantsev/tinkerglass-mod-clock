@@ -22,6 +22,8 @@ int clock_payload(uint64_t epoch, int offset_minutes, uint8_t out[9], char *err,
 void clock_local_time(uint64_t epoch, int offset_minutes, char *out, size_t n);
 void clock_offset_label(int offset_minutes, char *out, size_t n);
 int clock_current_offset(int *minutes, char *err, size_t en);
+int clock_whole_hours(int minutes);
+int clock_verify_time(uint64_t expected_epoch, int offset_minutes, char *err, size_t en);
 
 int clock_duss_parse_output(const char *text, char *err, size_t en);
 int clock_duss_set_date(const uint8_t payload[9], char *err, size_t en);
