@@ -1,4 +1,4 @@
-/* Host driver for src/clock.c's pure parts: the date payload, duss_shell's answer and NTP replies. */
+/* Host driver for src/clock.c: the date payload, duss_shell's answers, NTP replies and an NTP server that never answers. */
 #define CLOCK_TEST
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "../src/clock.c"
@@ -54,5 +54,14 @@ int main(void) {
     printf("ntp_stratum=%s\n", ntp(req, 4, 0, 1, 1, &epoch));
     printf("ntp_echo=%s\n", ntp(req, 4, 2, 1, 0, &epoch));
     printf("ntp_empty=%s\n", ntp(req, 4, 2, 0, 1, &epoch));
+
+    int silent = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    socklen_t alen = sizeof a;
+    bind(silent, (struct sockaddr *)&a, sizeof a);
+    getsockname(silent, (struct sockaddr *)&a, &alen);
+    ntp_port = ntohs(a.sin_port);
+    ntp_query("127.0.0.1", &epoch, err);
+    printf("ntp_silent=%s\n", err);
     return 0;
 }

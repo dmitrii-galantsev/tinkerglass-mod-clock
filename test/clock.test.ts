@@ -51,6 +51,7 @@ ntp_mode=not an NTP server reply
 ntp_stratum=the NTP server is not synchronised (stratum 0)
 ntp_echo=the NTP reply does not match the request
 ntp_empty=the NTP reply has no time
+ntp_silent=no NTP reply from 127.0.0.1: Connection timed out
 `);
 });
 

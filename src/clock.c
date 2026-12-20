@@ -27,6 +27,7 @@
 
 #define ERR_MAX 256
 
+static unsigned short ntp_port = TG_NTP_PORT; /* the test points it at a silent local server */
 static volatile sig_atomic_t stop_sig;
 
 static void on_stop(int sig) {
@@ -249,7 +250,7 @@ static int ntp_connect(const char *host, char *err) {
     struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_DGRAM }, *ai;
     int gai = getaddrinfo(host, NULL, &hints, &ai);
     if (gai) return fail(err, "cannot resolve %s: %s", host, gai_strerror(gai));
-    ((struct sockaddr_in *)ai->ai_addr)->sin_port = htons(TG_NTP_PORT);
+    ((struct sockaddr_in *)ai->ai_addr)->sin_port = htons(ntp_port);
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (fd >= 0 && connect(fd, ai->ai_addr, ai->ai_addrlen) < 0) {
         close(fd);
@@ -265,11 +266,12 @@ static int ntp_query(const char *host, long long *epoch, char *err) {
     if (fd < 0) return -1;
     struct pollfd p = { .fd = fd, .events = POLLIN };
     ntp_request(req);
-    ssize_t n = -1;
-    if (send(fd, req, sizeof req, 0) == sizeof req && poll(&p, 1, TG_NTP_TIMEOUT_MS) > 0) n = recv(fd, resp, sizeof resp, 0);
+    int ready = send(fd, req, sizeof req, 0) == sizeof req ? poll(&p, 1, TG_NTP_TIMEOUT_MS) : -1;
+    if (ready == 0) errno = ETIMEDOUT;
+    ssize_t n = ready > 0 ? recv(fd, resp, sizeof resp, 0) : -1;
     int saved = errno;
     close(fd);
-    if (n < 0) return fail(err, "no NTP reply from %s within %d ms (%s)", host, TG_NTP_TIMEOUT_MS, strerror(saved));
+    if (n < 0) return fail(err, "no NTP reply from %s: %s", host, strerror(saved));
     return ntp_reply(req, resp, n, epoch, err);
 }
 
