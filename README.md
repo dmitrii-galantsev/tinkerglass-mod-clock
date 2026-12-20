@@ -1,4 +1,4 @@
-# Clock (`clock`)
+# Clock (`dgalants_clock`)
 
 A [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod that sets the DJI Goggles 3
 clock to your computer's time or over NTP. It goes through DJI's own date service
@@ -42,25 +42,25 @@ other firmwares.
 ## Develop
 
 `src/clock.c` is the program and `web/Panel.svelte` the panel; the values both use are in
-`contract.json` (`./tg dev build` generates `gen/tg_clock_contract.h` from it; commit the result).
+`contract.json` (`./tg dev build` generates `gen/tg_dgalants_clock_contract.h` from it; commit the result).
 With a checkout of the platform (Node 24, pnpm, Android NDK r25 or later):
 
 ```sh
 git clone https://github.com/tinkerglass-org/tinkerglass
-git clone https://github.com/dmitrii-galantsev/tinkerglass-mod-clock tinkerglass/mods-external/clock
+git clone https://github.com/dmitrii-galantsev/tinkerglass-mod-clock tinkerglass/mods-external/dgalants_clock
 cd tinkerglass && pnpm install
-pnpm exec tsx --test --test-force-exit --import=./host/leftovers.ts mods-external/clock/test/clock.test.ts
+pnpm exec tsx --test --test-force-exit --import=./host/leftovers.ts mods-external/dgalants_clock/test/clock.test.ts
 ./tg dev build --experimental
-./tg dev push clock                 # RAM install on the goggles, gone after a reboot
-./tg dev panel --dir=mods-external/clock
-./tg dev pack --dir=mods-external/clock --panel="$PWD/out/panels/clock"
+./tg dev push dgalants_clock                 # RAM install on the goggles, gone after a reboot
+./tg dev panel --dir=mods-external/dgalants_clock
+./tg dev pack --dir=mods-external/dgalants_clock --panel="$PWD/out/panels/dgalants_clock"
 ```
 
 ## Publish
 
 The repository needs the topic `tinkerglass-mod`. Keep `.github/workflows/ci.yml` (pinned to a
 platform commit), set `version` in `mod.json`, and push `main` with the matching tag:
-`git tag v0.1.0 && git push origin main v0.1.0`. CI builds, attests and releases
+`git tag v0.1.1 && git push origin main v0.1.1`. CI builds, attests and releases
 `tinkerglass-mod.zip`. Releases outside `tinkerglass-org` install with Developer mode's untrusted
 mods enabled, or once a maintainer runs `./tg mod attest <repository-url>`. More in the platform's
 [mods guide](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/mods.md).

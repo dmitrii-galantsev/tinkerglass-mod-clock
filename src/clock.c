@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* clock set --epoch=S --offset=MINUTES | clock ntp, each with an optional --id=ID. Sets the goggles'
  * clock through dji_sys's sys_event_set_date (README.md), prints key=value lines and writes them to
- * run/clock/result, and keeps the last outcome in run/clock/home. */
+ * run/<id>/result, and keeps the last outcome in run/<id>/home. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -22,7 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "tg_clock_contract.h"
+#include "tg_dgalants_clock_contract.h"
 #include "tg_status.h"
 
 #define ERR_MAX 256
@@ -396,7 +396,7 @@ int main(int argc, char **argv) {
     }
     store(TG_CLOCK_HOME_FILE, text);
 
-    /* core.link looks for a running pid in run/clock/ready: stay alive long enough to be seen. */
+    /* core.link looks for a running pid in run/<id>/ready: stay alive long enough to be seen. */
     if (dir) usleep(TG_CLOCK_READY_HOLD_MS * 1000);
     return !ok;
 }

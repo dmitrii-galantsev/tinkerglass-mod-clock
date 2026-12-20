@@ -1,7 +1,7 @@
 {
   "$comment": "The clock mod's values (src/clock.c, web/Panel.svelte). DUSS is dji_sys's sys_event_set_date: a 9-byte local time and UTC offset payload sent through duss_shell from a host that can route to dji_sys on glass:1.",
   "clock": {
-    "id": "clock",
+    "id": "dgalants_clock",
     "result_file": "result",
     "home_file": "home",
     "lock_file": "lock",
@@ -30,7 +30,7 @@
   },
   "panel": {
     "$comment": "The result file the panel reads after launching the program: the platform's run folder and the mod id. The SDK's panelPaths has no run root yet.",
-    "result_path": "/data/tinkerglass/run/clock/result"
+    "result_path": "/data/tinkerglass/run/dgalants_clock/result"
   },
   "ntp": {
     "server_default": "pool.ntp.org",

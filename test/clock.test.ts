@@ -28,7 +28,7 @@ before(() => {
 });
 
 test("the manifest and the panel agree", () => {
-  assert.equal(validateManifest(manifest, "mods/clock/mod.json").id, "clock");
+  assert.equal(validateManifest(manifest, "mods/dgalants_clock/mod.json").id, "dgalants_clock");
   assert.equal(contract.clock.id, manifest.id);
   assert.equal(manifest.menu[1].kind, "hidden");
   assert.match(readFileSync(join(HERE, "../web/Panel.svelte"), "utf8"), /const ENTRY = 1;/);
@@ -84,7 +84,7 @@ function fixture(name: string, env: NodeJS.ProcessEnv = {}) {
   const files = { runDir: join(root, "run"), tmp: join(root, "tmp"), conf: join(root, "duss.conf"), log: join(root, "argv.log") };
   writeFileSync(files.log, "");
   const base: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH, TG_TEST_RUN: process.env.TG_TEST_RUN, TZ: "UTC", TG_RUN_DIR: files.runDir, TG_CONFIG_FILE: join(root, "clock.conf"),
+    PATH: process.env.PATH, TG_TEST_RUN: process.env.TG_TEST_RUN, TZ: "UTC", TG_RUN_DIR: files.runDir, TG_CONFIG_FILE: join(root, "dgalants_clock.conf"),
     TG_CLOCK_DUSS_SHELL: join(root, "duss_shell"), TG_CLOCK_DUSS_CONFIG: files.conf, TG_CLOCK_DUSS_TMP: files.tmp,
     TG_TEST_LOG: files.log, ...env,
   };
