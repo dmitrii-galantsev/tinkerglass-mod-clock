@@ -18,7 +18,7 @@
     "zv902": "1.0.1600"
   },
   "default": false,
-  "maturity": "beta",
+  "maturity": "alpha",
   "capabilities": [
     "runs /system/bin/duss_shell with a temporary config to call dji_sys's sys_event_set_date, then restores the previous config and removes the flock files the call left",
     "sends one NTP query over UDP to the ntp_server setting",
