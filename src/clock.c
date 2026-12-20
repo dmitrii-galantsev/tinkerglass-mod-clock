@@ -64,8 +64,8 @@ static void format_time(long long epoch, long long offset, char *out, size_t n) 
     time_t t = (time_t)(epoch + offset * 60);
     struct tm tm;
     gmtime_r(&t, &tm);
-    snprintf(out, n, "%04d-%02d-%02d %02d:%02d:%02d GMT%+lld", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-             tm.tm_hour, tm.tm_min, tm.tm_sec, offset / 60);
+    snprintf(out, n, "%04d-%02d-%02d %02d:%02d:%02d GMT%+d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+             tm.tm_hour, tm.tm_min, tm.tm_sec, (int)(offset / 60));
 }
 
 /* sys_event_set_date's payload: year (LE16), month, day, hour, minute, second, offset in minutes (LE16), all local. */
