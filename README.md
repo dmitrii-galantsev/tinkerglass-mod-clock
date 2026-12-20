@@ -1,5 +1,12 @@
 # Clock (`dgalants_clock`)
 
+**This mod is retired.** Syncing over NTP moved into the Network mod
+([dmitrii-galantsev/tinkerglass-mod-network](https://github.com/dmitrii-galantsev/tinkerglass-mod-network),
+0.5.12 and later: Sync clock on its page), where the review findings on this code are fixed, and
+setting the clock from a computer belongs to TinkerGlass itself
+([tinkerglass-org/tinkerglass#273](https://github.com/tinkerglass-org/tinkerglass/pull/273)).
+This repository stays for its history and its measurements.
+
 A [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod that sets the DJI Goggles 3
 clock to your computer's time or over NTP. It goes through DJI's own date service
 (`sys_event_set_date` in `dji_sys`), so the time survives a reboot; a plain `date` is lost at the
