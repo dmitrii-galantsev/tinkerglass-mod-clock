@@ -1,11 +1,11 @@
 {
   "schema": 3,
-  "sdk": "^1.2.0",
+  "sdk": "^1.1.0",
   "id": "clock",
   "name": "Clock",
   "version": "0.1.0",
-  "summary": "Set the goggles' date and time from the web panel or over NTP on the goggles.",
-  "description": "Sets the goggles' clock through DJI's own date service, which also writes the GFSK RTC, so the time survives a reboot. The web panel sets it to this computer's time and UTC offset or syncs it over NTP; the console's Clock page has Sync over NTP. The goggles keep whole hours only, and the clock is checked after it is set.",
+  "summary": "Set the goggles' clock to your computer's time or over NTP.",
+  "description": "Sets the clock through DJI's own date service, so the time survives a reboot. The web panel sets it to your computer's time and UTC offset or syncs over NTP; on the goggles, the mod's page has Sync over NTP. Whole-hour UTC offsets only.",
   "authors": [
     "dmitrii-galantsev"
   ],
@@ -20,9 +20,9 @@
   "default": false,
   "maturity": "beta",
   "capabilities": [
-    "sets the clock through dji_sys's sys_event_set_date via duss_shell with a temporary config, updating the GFSK RTC and removing the temporary files afterwards",
-    "sets the time from one UDP NTP response from ntp_server",
-    "a status file in the mod's run folder for Home and its page"
+    "runs /system/bin/duss_shell with a temporary config to call dji_sys's sys_event_set_date, then restores the previous config and removes the flock files the call left",
+    "sends one NTP query over UDP to the ntp_server setting",
+    "writes its last result to a status file for Home and its page"
   ],
   "build": {
     "bins": {
@@ -35,8 +35,8 @@
   },
   "menu": [
     {
-      "label": "Sync clock by NTP",
-      "subtitle": "Set the time from the configured NTP server",
+      "label": "Clock",
+      "subtitle": "Sync the time from the NTP server",
       "run": "clock",
       "args": [
         "ntp"
@@ -47,7 +47,7 @@
     },
     {
       "label": "Clock",
-      "subtitle": "For panel and launch requests",
+      "subtitle": "For the web panel",
       "run": "clock",
       "args": [],
       "priority": 310,

@@ -1,75 +1,66 @@
-# Clock
+# Clock (`clock`)
 
-Sets the goggles' date and time from the web panel or over NTP on the goggles. It uses DJI's
-`sys_event_set_date` DUSS call, which also writes the GFSK RTC, so the time survives a reboot; a
-plain `date` command does not persist. The platform's `tg clock` sets the same clock directly; use
-it for a chosen date or UTC offset.
+A [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod that sets the DJI Goggles 3
+clock to your computer's time or over NTP. It goes through DJI's own date service
+(`sys_event_set_date` in `dji_sys`), so the time survives a reboot; a plain `date` is lost at the
+next one. The goggles have no RTC chip: `dji_sys` hands the time to the 2.4 GHz module, which
+keeps counting while they are off.
 
-## Ways to use it
+## Use
 
-- **Web panel** (the Clock card in the app): sets the goggles to this computer's time and UTC
-  offset, or syncs over NTP, and shows the time that was set or the error.
-- **On the goggles**: More > tinkerglass > Mods > Clock > **Sync over NTP**. The Home row and the
-  mod's page show the last result or failure.
+- **Web panel** (the mod's tab in the app): **Set to this computer's time** sets the time and UTC
+  offset; **Sync over NTP** asks the goggles to sync. It shows the time that was set or the error.
+- **On the goggles**: More > tinkerglass > Mods > Clock > **Sync over NTP**. Home and the mod's
+  page show the last result.
 
-## Settings
+## Setting
 
-`ntp_server` (default `pool.ntp.org`) is a hostname or IPv4 address, queried on UDP 123 once per
-sync. The goggles' current network must reach it; on a network without DNS (for example the Network
-mod's join, which adds no default route), use an IPv4 address or add the route yourself. The mod
-does not change routes.
+`ntp_server` (default `pool.ntp.org`): a hostname or IPv4 address, asked once per sync over UDP
+port 123. The goggles' current network must reach it; the mod adds no routes or DNS, so on a
+network without DNS use an IPv4 address.
 
 ## Limits
 
-- The goggles keep whole hours only; minutes in a time zone are dropped. The panel says so when
-  this computer's zone has minutes.
-- Do not sync while recording or flying: the time jumps.
-- After `sys_event_set_date` answers, the mod reads the goggles' system clock and fails if it is
-  not within 2 s of the time it set.
-- The call goes through `/system/bin/duss_shell` with a temporary config routed via `0x0e03` to
-  `dji_sys`. The temporary `/data/dji/duss_shell.conf` and the `dji_mb_ctrl_*.flock` files in
-  `/tmp` are removed afterwards, and an existing `duss_shell.conf` is restored. If the date
-  service does not answer, the error says so and that the clock was not set.
-- UTC+0 through DUSS is untested on Goggles 3.
+- Whole hours only: a zone such as UTC+5:30 sets UTC+5. The panel says so.
+- Don't sync while recording or flying: the time jumps.
+- After the call the mod reads the goggles' clock and fails if it is more than 2 s off.
+- The call needs a `duss_shell` config routed through host `0x0e03`. The mod writes a temporary
+  `/data/dji/duss_shell.conf`, puts back the one that was there (or removes its own),
+  and removes the `dji_mb_ctrl_*.flock` files the call left in `/tmp`.
 
 ## What has been checked
 
-On hardware (Goggles 3, fw `01.00.1600`): `sys_event_set_date` through `duss_shell` set the clock
-(89 days behind at the time), logged `TIME_SYNC: sync time to GFSK success`, left no temporary
-config or flock files, and the time was right after a reboot (a plain `date` was lost at the
-reboot before it). NTP was checked over the Network mod's joined Wi-Fi against a LAN server and a
-public server. **Not yet validated**: this build, the web panel against the goggles, a reboot with
-the Clock mod installed, other firmwares and time zones.
+On Goggles 3, firmware `01.00.1600`, the same `duss_shell` call, run over ADB, set a clock
+that was 89 days behind, `dji_sys` logged `TIME_SYNC: sync time to GFSK success`, no temporary
+config or flock file was left, and the time was right after a reboot (a plain `date` before it
+was lost). An earlier build of the mod synced over NTP on Wi-Fi joined by the Network mod, from a
+LAN server and a public one.
 
-## Files and values
+Not yet checked on hardware: this build, the web panel, a reboot with the mod installed, UTC+0,
+other firmwares.
 
-`src/clock.c` is the whole program; the values it and the panel use are in `contract.json`,
-generated into `gen/tg_clock_contract.h`. The panel reads its result through `panel.result_path`
-because the SDK's `panelPaths` has no run root yet.
+## Develop
 
-## Developing and testing locally
-
-Clone the [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) platform (Node >= 24, pnpm,
-Android NDK r25+) and place this checkout under `mods-external/clock`:
+`src/clock.c` is the program and `web/Panel.svelte` the panel; the values both use are in
+`contract.json` (`./tg dev build` generates `gen/tg_clock_contract.h` from it; commit the result).
+With a checkout of the platform (Node 24, pnpm, Android NDK r25 or later):
 
 ```sh
+git clone https://github.com/tinkerglass-org/tinkerglass
 git clone https://github.com/dmitrii-galantsev/tinkerglass-mod-clock tinkerglass/mods-external/clock
 cd tinkerglass && pnpm install
 pnpm exec tsx --test --test-force-exit --import=./host/leftovers.ts mods-external/clock/test/clock.test.ts
 ./tg dev build --experimental
+./tg dev push clock                 # RAM install on the goggles, gone after a reboot
 ./tg dev panel --dir=mods-external/clock
 ./tg dev pack --dir=mods-external/clock --panel="$PWD/out/panels/clock"
 ```
 
-The tests import the platform's `host/testing.ts` and `host/leftovers.ts`. With a symlinked
-checkout, set `NODE_OPTIONS="--preserve-symlinks --preserve-symlinks-main"`.
+## Publish
 
-## Publishing
-
-Add the topic `tinkerglass-mod` to the GitHub repository, keep the pinned
-`.github/workflows/ci.yml`, set a plain SemVer `version` in `mod.json`, then push `main` and the
-matching `v<version>` tag (`git tag v0.1.0 && git push origin main v0.1.0`). CI builds and
-attests the release; untrusted third-party releases install with Developer mode enabled or after
-`./tg mod attest <repository-url>`.
-
-See the platform's [mods guide](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/mods.md).
+The repository needs the topic `tinkerglass-mod`. Keep `.github/workflows/ci.yml` (pinned to a
+platform commit), set `version` in `mod.json`, and push `main` with the matching tag:
+`git tag v0.1.0 && git push origin main v0.1.0`. CI builds, attests and releases
+`tinkerglass-mod.zip`. Releases outside `tinkerglass-org` install with Developer mode's untrusted
+mods enabled, or once a maintainer runs `./tg mod attest <repository-url>`. More in the platform's
+[mods guide](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/mods.md).
