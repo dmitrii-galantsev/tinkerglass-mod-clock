@@ -27,6 +27,12 @@
 
 #define ERR_MAX 256
 
+static volatile sig_atomic_t stop_sig;
+
+static void on_stop(int sig) {
+    stop_sig = sig;
+}
+
 #ifdef TG_CLOCK_HOST_TEST
 #define DUSS_PATH(env, def) (getenv(env) ? getenv(env) : (def))
 #else
@@ -93,10 +99,12 @@ static int duss_result(const char *text, char *err) {
     return 0;
 }
 
-/* Runs argv with stdout and stderr in out: its exit status, or -1 with err set after a timeout, a signal or a failed spawn. */
+/* Runs argv with stdout and stderr in out: its exit status, or -1 with err set after a timeout, a stop signal, a
+ * crash or a failed spawn. The child gets its own process group, so a kill takes anything it started too. */
 static int run(const char *const argv[], char *out, size_t n, char *err) {
     int fd[2];
     out[0] = 0;
+    if (stop_sig) return fail(err, "stopped by signal %d", (int)stop_sig);
     if (pipe2(fd, O_CLOEXEC) < 0) return fail(err, "pipe: %s", strerror(errno));
     pid_t pid = fork();
     if (pid < 0) {
@@ -104,32 +112,38 @@ static int run(const char *const argv[], char *out, size_t n, char *err) {
         close(fd[1]);
         return fail(err, "fork: %s", strerror(errno));
     }
+    sigset_t none;
+    sigemptyset(&none);
     if (pid == 0) {
+        setpgid(0, 0);
+        sigprocmask(SIG_SETMASK, &none, NULL);
         dup2(fd[1], STDOUT_FILENO);
         dup2(fd[1], STDERR_FILENO);
         execv(argv[0], (char *const *)argv);
         dprintf(STDERR_FILENO, "%s: %s", argv[0], strerror(errno));
         _exit(127);
     }
+    setpgid(pid, pid);
     close(fd[1]);
     size_t used = 0;
     int eof = 0;
     long long end = now_ms() + TG_DUSS_TIMEOUT_MS;
     struct pollfd p = { .fd = fd[0], .events = POLLIN };
-    while (!eof && used < n - 1 && now_ms() < end) {
-        int r = poll(&p, 1, (int)(end - now_ms()));
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
+    while (!eof && !stop_sig && used < n - 1) {
+        long long left = end - now_ms();
+        if (left <= 0) break;
+        struct timespec ts = { left / 1000, left % 1000 * 1000000 };
+        if (ppoll(&p, 1, &ts, &none) <= 0) continue;
         ssize_t k = read(fd[0], out + used, n - 1 - used);
-        if (k < 0 && errno == EINTR) continue;
         if (k <= 0) eof = 1;
         else used += (size_t)k;
     }
     out[used] = 0;
     close(fd[0]);
-    if (!eof) kill(pid, SIGKILL);
+    if (!eof) kill(-pid, SIGKILL);
     int st;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    if (!eof && stop_sig) return fail(err, "stopped by signal %d before %s finished", (int)stop_sig, argv[0]);
     if (!eof) return fail(err, "%s timed out after %d ms", argv[0], TG_DUSS_TIMEOUT_MS);
     if (!WIFEXITED(st)) return fail(err, "%s was ended by signal %d", argv[0], WTERMSIG(st));
     return WEXITSTATUS(st);
@@ -184,7 +198,7 @@ static int set_date(const uint8_t pl[9], char *err) {
         unlink(conf);
     } else {
         int fd = open(conf, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, st.st_mode & 0777);
-        int ok = fd >= 0 && write(fd, saved, (size_t)st.st_size) == st.st_size && chmod(conf, st.st_mode & 0777) == 0;
+        int ok = fd >= 0 && write(fd, saved, (size_t)st.st_size) == st.st_size && fchmod(fd, st.st_mode & 0777) == 0;
         if (fd >= 0) close(fd);
         if (!ok && rc == 0) rc = fail(err, "the clock was set but %s could not be restored: %s", conf, strerror(errno));
     }
@@ -326,6 +340,19 @@ int main(int argc, char **argv) {
         fputs("usage: clock set --epoch=SECONDS --offset=MINUTES | clock ntp\n", stderr);
         return 1;
     }
+
+    /* tgd stops apps with SIGTERM, then SIGKILL 3 s later. These arrive only in run()'s wait, which then kills
+     * duss_shell, so set_date() still restores the shared config. */
+    struct sigaction sa = { .sa_handler = on_stop };
+    sigset_t stops;
+    sigemptyset(&stops);
+    sigaddset(&stops, SIGTERM);
+    sigaddset(&stops, SIGINT);
+    sigaddset(&stops, SIGHUP);
+    sigprocmask(SIG_BLOCK, &stops, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
 
     const char *dir = getenv("TG_RUN_DIR");
     char lock[384];

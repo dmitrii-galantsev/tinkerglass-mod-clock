@@ -1,11 +1,13 @@
 // The manifest, the C core's pure parts, and the program against a fake duss_shell.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { linuxC } from "../../../host/testing.ts";
-import { tmpDir } from "../../../host/leftovers.ts";
+import { leftovers, tmpDir } from "../../../host/leftovers.ts";
 import { validateManifest } from "../../../host/core/src/mod/manifest.ts";
 import manifest from "../mod.json" with { type: "json" };
 import contract from "../contract.json" with { type: "json" };
@@ -64,6 +66,7 @@ case "$TG_TEST_MODE" in
   noanswer) echo "connector execute fail, ret=duss host no response"; exit 160;;
   result1) code=01;;
   slow) sleep 3; code=00;;
+  hang) sleep 30; code=00;;
   *) code=00;;
 esac
 printf 'resp_msg: peer_host 0x1c01, resp_len 1, resp_data:\\n%s \\nfailed count: 0/1 v3_flag:0 \\n' "$code"
@@ -78,12 +81,14 @@ function fixture(name: string, env: NodeJS.ProcessEnv = {}) {
   const files = { runDir: join(root, "run"), tmp: join(root, "tmp"), conf: join(root, "duss.conf"), log: join(root, "argv.log") };
   writeFileSync(files.log, "");
   const base: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH, TZ: "UTC", TG_RUN_DIR: files.runDir, TG_CONFIG_FILE: join(root, "clock.conf"),
+    PATH: process.env.PATH, TG_TEST_RUN: process.env.TG_TEST_RUN, TZ: "UTC", TG_RUN_DIR: files.runDir, TG_CONFIG_FILE: join(root, "clock.conf"),
     TG_CLOCK_DUSS_SHELL: join(root, "duss_shell"), TG_CLOCK_DUSS_CONFIG: files.conf, TG_CLOCK_DUSS_TMP: files.tmp,
     TG_TEST_LOG: files.log, ...env,
   };
   return {
     ...files,
+    root,
+    env: base,
     calls: () => readFileSync(files.log, "utf8").trim().split("\n").filter(Boolean),
     read: (name: string) => readFileSync(join(files.runDir, name), "utf8"),
     run(args: string[], extra: NodeJS.ProcessEnv = {}, status = 0) {
@@ -143,6 +148,23 @@ test("program: a clock that did not take the time fails", () => {
   assert.match(report.error, /^the goggles accepted the time, but their clock shows \d{4}-\d\d-\d\d /);
   assert.equal(existsSync(f.conf), false);
   assert.equal(existsSync(join(f.tmp, "dji_mb_ctrl_test.flock")), false);
+});
+
+test("program: SIGTERM while duss_shell runs restores the config and stops duss_shell", async () => {
+  const f = fixture("term", { TG_TEST_MODE: "hang" });
+  writeFileSync(f.conf, "original duss config\n");
+  const child = spawn(BIN, ["set", `--epoch=${now()}`, "--offset=0"], { env: f.env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  const exited = once(child, "exit");
+  for (let i = 0; i < 100 && !f.calls().some((c) => c.includes("msg_send")); i++) await delay(20);
+  child.kill("SIGTERM");
+  const [code] = await exited;
+  assert.equal(code, 1);
+  assert.match(out, /error=stopped by signal 15 before .*duss_shell finished/);
+  assert.equal(readFileSync(f.conf, "utf8"), "original duss config\n");
+  assert.equal(existsSync(join(f.tmp, "dji_mb_ctrl_test.flock")), false);
+  assert.deepEqual(leftovers(f.root), []);
 });
 
 test("program: a date service that does not answer, a missing duss_shell, an empty NTP server", () => {
