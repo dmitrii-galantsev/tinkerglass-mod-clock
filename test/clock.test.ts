@@ -11,6 +11,7 @@ import { leftovers, tmpDir } from "../../../host/leftovers.ts";
 import { validateManifest } from "../../../host/core/src/mod/manifest.ts";
 import manifest from "../mod.json" with { type: "json" };
 import contract from "../contract.json" with { type: "json" };
+import device from "../../../contract/device.json" with { type: "json" };
 
 const { before, test } = linuxC;
 
@@ -33,6 +34,7 @@ test("the manifest and the panel agree", () => {
   assert.match(readFileSync(join(HERE, "../web/Panel.svelte"), "utf8"), /const ENTRY = 1;/);
   assert.equal(manifest.config.ntp_server.default, contract.ntp.server_default);
   assert.equal(manifest.home?.status, contract.clock.home_file);
+  assert.equal(contract.panel.result_path, `${device.paths.run}/${manifest.id}/${contract.clock.result_file}`);
 });
 
 test("core: payload bytes, duss_shell answers and NTP replies", () => {
