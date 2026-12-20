@@ -169,18 +169,32 @@ static int send_date(const char *shell, const uint8_t pl[9], char *err) {
     return duss_result(out, err);
 }
 
-/* Only files this run made: DJI's own flock files in the same folder are older. */
-static void drop_flocks(time_t since) {
-    DIR *d = opendir(DUSS_PATH("TG_CLOCK_DUSS_TMP", TG_DUSS_TMP_DIR));
+static int is_flock(const char *name) {
+    size_t n = strlen(name), suffix = sizeof TG_DUSS_FLOCK_SUFFIX - 1;
+    return !strncmp(name, TG_DUSS_FLOCK_PREFIX, sizeof TG_DUSS_FLOCK_PREFIX - 1) && n >= suffix &&
+           !strcmp(name + n - suffix, TG_DUSS_FLOCK_SUFFIX);
+}
+
+/* The flock files in dir as "/a/b/"; 0 when they do not fit in names. */
+static int list_flocks(const char *dir, char *names, size_t n) {
+    DIR *d = opendir(dir);
+    size_t used = (size_t)snprintf(names, n, "/");
+    if (!d) return 1;
+    for (struct dirent *e; used < n && (e = readdir(d));)
+        if (is_flock(e->d_name)) used += (size_t)snprintf(names + used, n - used, "%s/", e->d_name);
+    closedir(d);
+    return used < n;
+}
+
+/* duss_shell leaves flock files behind: remove those that were not there before. By name, because the set moves
+ * the clock their mtimes are in. */
+static void drop_new_flocks(const char *dir, const char *before) {
+    DIR *d = opendir(dir);
     if (!d) return;
-    size_t suffix = sizeof TG_DUSS_FLOCK_SUFFIX - 1;
     for (struct dirent *e; (e = readdir(d));) {
-        size_t n = strlen(e->d_name);
-        struct stat st;
-        if (strncmp(e->d_name, TG_DUSS_FLOCK_PREFIX, sizeof TG_DUSS_FLOCK_PREFIX - 1) || n < suffix ||
-            strcmp(e->d_name + n - suffix, TG_DUSS_FLOCK_SUFFIX))
-            continue;
-        if (fstatat(dirfd(d), e->d_name, &st, 0) == 0 && st.st_mtime >= since) unlinkat(dirfd(d), e->d_name, 0);
+        char key[sizeof e->d_name + 2];
+        snprintf(key, sizeof key, "/%s/", e->d_name);
+        if (is_flock(e->d_name) && !strstr(before, key)) unlinkat(dirfd(d), e->d_name, 0);
     }
     closedir(d);
 }
@@ -188,12 +202,13 @@ static void drop_flocks(time_t since) {
 /* duss_shell config overwrites the shared config: set the date through a temporary one and put the old one back. */
 static int set_date(const uint8_t pl[9], char *err) {
     const char *conf = DUSS_PATH("TG_CLOCK_DUSS_CONFIG", TG_DUSS_CONFIG);
-    char saved[TG_DUSS_CONFIG_MAX_BYTES + 1];
+    const char *tmp = DUSS_PATH("TG_CLOCK_DUSS_TMP", TG_DUSS_TMP_DIR);
+    char saved[TG_DUSS_CONFIG_MAX_BYTES + 1], before[1024];
     struct stat st;
     int had = stat(conf, &st) == 0;
     if (had && (st.st_size > TG_DUSS_CONFIG_MAX_BYTES || tg_status_read(conf, saved, sizeof saved) < 0))
         return fail(err, "cannot read %s", conf);
-    time_t since = time(NULL);
+    int listed = list_flocks(tmp, before, sizeof before);
     int rc = send_date(DUSS_PATH("TG_CLOCK_DUSS_SHELL", TG_DUSS_SHELL), pl, err);
     if (!had) {
         unlink(conf);
@@ -203,7 +218,7 @@ static int set_date(const uint8_t pl[9], char *err) {
         if (fd >= 0) close(fd);
         if (!ok && rc == 0) rc = fail(err, "the clock was set but %s could not be restored: %s", conf, strerror(errno));
     }
-    drop_flocks(since);
+    if (listed) drop_new_flocks(tmp, before);
     return rc;
 }
 

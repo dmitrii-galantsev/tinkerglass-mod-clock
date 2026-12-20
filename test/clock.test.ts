@@ -121,6 +121,17 @@ test("program: set sends the whole-hour payload through a temporary config and c
   assert.match(f.read("result"), /^id=a1\nok=1\n/);
 });
 
+test("program: a flock file dated after the run is kept when it was there before", () => {
+  // DJI's own flock files carry the time from before a set, which may be ahead of the corrected clock.
+  const f = fixture("ahead");
+  const dji = join(f.tmp, "dji_mb_ctrl_dji.flock");
+  writeFileSync(dji, "");
+  utimesSync(dji, now() + 3600, now() + 3600);
+  f.run(["set", `--epoch=${now()}`, "--offset=0"]);
+  assert.equal(existsSync(dji), true);
+  assert.equal(existsSync(join(f.tmp, "dji_mb_ctrl_test.flock")), false);
+});
+
 test("program: a refused set is reported and the existing duss_shell config comes back", () => {
   const f = fixture("restore", { TG_TEST_MODE: "result1" });
   writeFileSync(f.conf, "original duss config\n");
