@@ -3,8 +3,9 @@
 A [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) mod that sets the DJI Goggles 3
 clock to your computer's time or over NTP. It goes through DJI's own date service
 (`sys_event_set_date` in `dji_sys`), so the time survives a reboot; a plain `date` is lost at the
-next one. The goggles have no RTC chip: `dji_sys` hands the time to the 2.4 GHz module, which
-keeps counting while they are off.
+next one. The goggles have no RTC chip: `dji_sys` stores the time in the 2.4 GHz module
+(`TIME_SYNC: sync time to GFSK success` in the system log) and reads it back at boot
+(`recover utc from GFSK success`).
 
 ## Use
 
@@ -24,20 +25,43 @@ network without DNS use an IPv4 address.
 - Whole hours only: a zone such as UTC+5:30 sets UTC+5. The panel says so.
 - Don't sync while recording or flying: the time jumps.
 - After the call the mod reads the goggles' clock and fails if it is more than 2 s off.
-- The call needs a `duss_shell` config routed through host `0x0e03`. The mod writes a temporary
-  `/data/dji/duss_shell.conf`, puts back the one that was there (or removes its own),
-  and removes the `dji_mb_ctrl_*.flock` files the call left in `/tmp`.
+- The call needs a `duss_shell` config routed through host `0x0e03`, the channel of DJI's 2.4 GHz
+  agent (`dji_gfsk_agent`). The mod writes a temporary `/data/dji/duss_shell.conf`, puts back the
+  one that was there (or removes its own), and removes the `dji_mb_ctrl_*.flock` files the call
+  added to `/tmp`.
+- **Not while Analog FPV is on.** Analog stops DJI's 2.4 GHz agent, so the call is refused: after
+  about 7 s the mod reports that the date service did not answer and that the agent is stopped.
+  Leave analog (the agent was back within a second) and set the clock again.
+- NTP takes the server's transmit time as it is, without the network delay.
 
 ## What has been checked
 
-On Goggles 3, firmware `01.00.1600`, the same `duss_shell` call, run over ADB, set a clock
-that was 89 days behind, `dji_sys` logged `TIME_SYNC: sync time to GFSK success`, no temporary
-config or flock file was left, and the time was right after a reboot (a plain `date` before it
-was lost). An earlier build of the mod synced over NTP on Wi-Fi joined by the Network mod, from a
-LAN server and a public one.
+Goggles 3, firmware `01.00.1600`, this build (0.1.1) installed with `tg mod plan` / `tg mod apply`
+on platform 0.5.0-dev. "Behind" is the goggles' clock against the computer's, read
+over ADB right after the call.
 
-Not yet checked on hardware: this build, the web panel, a reboot with the mod installed, UTC+0,
-other firmwares.
+- Install: the session stayed healthy; Home shows a Clock row and Mods > Clock has its page.
+- Set to this computer's time, through the same control-link launch and result read the panel
+  uses (driven from a script, not by clicking in a browser): 0.10 to 0.18 s behind in 5 runs.
+- A time one hour wrong, then `tg reboot`: still one hour wrong after the reboot (`dji_sys` logged
+  `recover utc from GFSK success`), so the time reaches the 2.4 GHz module. Set right again after.
+- UTC+5:30 from the computer: the goggles got UTC+5 and the result says `offset_minutes=300`.
+  UTC+0 was set and shown as such.
+- NTP from an SNTP server on the computer, over the goggles' USB network, both from the panel and
+  from Mods > Clock > Sync over NTP on the goggles: within 0.005 s, after the clock had been
+  set one hour wrong. An unknown host name fails at once with `cannot resolve ...`; an address
+  with no server fails after 4 s with `no NTP reply from ...: Connection timed out`.
+- Cleanup: an existing `duss_shell.conf` came back byte for byte with its mode (0600); the flock
+  file of the call was removed and one that was there before was kept.
+- Stopping the mods while `duss_shell msg_send` ran (3 runs, the last with this exact build): the config came back and no
+  `duss_shell` was left. In one run `dji_sys` still applied the set, 0.95 s late, so the mod
+  reports `stopped by signal 15 ...; the clock may have been set`.
+- Analog FPV on: `init.svc.dji_gfsk_agent` went from `running` to `stopped` 4 s after entering
+  analog; a set then failed after 7.4 s with the message above, and Home showed the second
+  sentence. After leaving analog the agent's channel was back within 0.9 s and a set worked.
+
+Not checked: the panel's buttons clicked in a browser (WebUSB), NTP over the internet (the
+default `pool.ntp.org`), a power-off (only reboots), other firmwares.
 
 ## Develop
 
@@ -51,7 +75,7 @@ git clone https://github.com/dmitrii-galantsev/tinkerglass-mod-clock tinkerglass
 cd tinkerglass && pnpm install
 pnpm exec tsx --test --test-force-exit --import=./host/leftovers.ts mods-external/dgalants_clock/test/clock.test.ts
 ./tg dev build --experimental
-./tg dev push dgalants_clock                 # RAM install on the goggles, gone after a reboot
+./tg dev push dgalants_clock        # RAM install on the goggles, gone after a reboot
 ./tg dev panel --dir=mods-external/dgalants_clock
 ./tg dev pack --dir=mods-external/dgalants_clock --panel="$PWD/out/panels/dgalants_clock"
 ```
