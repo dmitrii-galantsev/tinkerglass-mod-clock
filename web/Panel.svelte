@@ -55,7 +55,7 @@
 
 <div class="stack">
   <div class="row">
-    <button type="button" disabled={busy} onclick={() => run(["set", `--epoch=${Math.floor(Date.now() / 1000)}`, `--offset=${hours}`])}>Set to this computer's time</button>
+    <button type="button" disabled={busy} onclick={() => run(["set", `--epoch=${(Date.now() / 1000).toFixed(3)}`, `--offset=${hours}`])}>Set to this computer's time</button>
     <button type="button" disabled={busy} onclick={() => run(["ntp"])}>Sync over NTP</button>
   </div>
   <p class="small muted">The NTP server is in this mod's settings. Don't sync while recording or flying.</p>

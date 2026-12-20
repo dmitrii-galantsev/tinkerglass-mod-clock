@@ -16,6 +16,9 @@
     "config_id": "0",
     "config_mid": "0",
     "target_host": "0x0e03",
+    "$target_host": "dji_gfsk_agent's channel (measured): with that agent stopped, msg_send gets Connection refused",
+    "agent_prop": "init.svc.dji_gfsk_agent",
+    "agent_stopped": "stopped",
     "self_service": "test",
     "self_role": "diag",
     "msg_config_id": "0x0",
@@ -24,6 +27,8 @@
     "set_date_id": "0x4a",
     "config_max_bytes": 1024,
     "timeout_ms": 8000,
+    "$send_lead_ms": "measured on Goggles 3: an NTP sync sent on the second left the clock 0.20 s behind",
+    "send_lead_ms": 200,
     "tolerance_s": 2,
     "readback_tries": 5,
     "readback_poll_ms": 500

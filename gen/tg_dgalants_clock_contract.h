@@ -16,6 +16,8 @@
 #define TG_DUSS_CONFIG_ID "0"
 #define TG_DUSS_CONFIG_MID "0"
 #define TG_DUSS_TARGET_HOST "0x0e03"
+#define TG_DUSS_AGENT_PROP "init.svc.dji_gfsk_agent"
+#define TG_DUSS_AGENT_STOPPED "stopped"
 #define TG_DUSS_SELF_SERVICE "test"
 #define TG_DUSS_SELF_ROLE "diag"
 #define TG_DUSS_MSG_CONFIG_ID "0x0"
@@ -24,6 +26,7 @@
 #define TG_DUSS_SET_DATE_ID "0x4a"
 #define TG_DUSS_CONFIG_MAX_BYTES 1024
 #define TG_DUSS_TIMEOUT_MS 8000
+#define TG_DUSS_SEND_LEAD_MS 200
 #define TG_DUSS_TOLERANCE_S 2
 #define TG_DUSS_READBACK_TRIES 5
 #define TG_DUSS_READBACK_POLL_MS 500

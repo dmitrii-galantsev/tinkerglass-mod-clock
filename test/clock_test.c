@@ -40,6 +40,14 @@ int main(void) {
     format_time(1797449919, -360, shown, sizeof shown);
     printf("shown=%s\n", shown);
 
+    const char *epochs[] = { "1797449919", "1797449919.5", "1797449919.123", "1.", ".5", "1.2345", "1.x", "-1", "", "x" };
+    printf("epoch_ms=");
+    for (size_t i = 0; i < sizeof epochs / sizeof *epochs; i++) {
+        long long ms = -1;
+        printf("%s%lld", i ? "," : "", epoch_ms_of(epochs[i], &ms) ? ms : -1);
+    }
+    putchar('\n');
+
     printf("duss=%s\n", duss("1", "00", "0/1"));
     printf("duss=%s\n", duss("1", "01", "0/1"));
     printf("duss=%s\n", duss("1", "00", "1/1"));

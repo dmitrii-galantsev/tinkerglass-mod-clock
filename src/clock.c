@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* clock set --epoch=S --offset=MINUTES | clock ntp, each with an optional --id=ID. Sets the goggles'
+/* clock set --epoch=S[.mmm] --offset=MINUTES | clock ntp, each with an optional --id=ID. Sets the goggles'
  * clock through dji_sys's sys_event_set_date (README.md), prints key=value lines and writes them to
- * run/<id>/result, and keeps the last outcome in run/<id>/home. */
+ * result in the mod's run folder, and keeps the last outcome in home there. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
@@ -21,11 +22,16 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 #include "tg_dgalants_clock_contract.h"
 #include "tg_status.h"
 
 #define ERR_MAX 256
+/* Measured on Goggles 3: the call's route is the agent's channel, and Analog stops the agent while it runs. */
+#define AGENT_STOPPED "DJI's 2.4 GHz service carries this call and is stopped; Analog stops it while analog is on."
 
 static unsigned short ntp_port = TG_NTP_PORT; /* the test points it at a silent local server */
 static volatile sig_atomic_t stop_sig;
@@ -150,21 +156,63 @@ static int run(const char *const argv[], char *out, size_t n, char *err) {
     return WEXITSTATUS(st);
 }
 
-/* duss_shell's config routes the call to dji_sys through the host in TG_DUSS_TARGET_HOST. */
-static int send_date(const char *shell, const uint8_t pl[9], char *err) {
+/* Waits ms, or less when a stop signal arrives: -1 then. */
+static int pause_ms(long long ms) {
+    sigset_t none;
+    sigemptyset(&none);
+    for (long long end = now_ms() + ms; !stop_sig && now_ms() < end;) {
+        long long left = end - now_ms();
+        struct timespec ts = { left / 1000, left % 1000 * 1000000 };
+        ppoll(NULL, 0, &ts, &none);
+    }
+    return stop_sig ? -1 : 0;
+}
+
+/* "stopped" in the init property of DJI's 2.4 GHz agent, whose channel the call goes through. */
+static int agent_stopped(void) {
+#ifdef TG_CLOCK_HOST_TEST
+    const char *v = getenv("TG_CLOCK_AGENT_STATE");
+    return v && !strcmp(v, TG_DUSS_AGENT_STOPPED);
+#elif defined(__ANDROID__)
+    char v[PROP_VALUE_MAX] = "";
+    return __system_property_get(TG_DUSS_AGENT_PROP, v) > 0 && !strcmp(v, TG_DUSS_AGENT_STOPPED);
+#else
+    return 0;
+#endif
+}
+
+/* duss_shell's config routes the call to dji_sys through the host in TG_DUSS_TARGET_HOST. The payload is the time
+ * when msg_send starts: epoch_ms was right at since_ms (monotonic), and the send waits for a whole second of it,
+ * TG_DUSS_SEND_LEAD_MS early for the time msg_send takes to reach dji_sys. *sent is the second that was sent. */
+static int send_date(const char *shell, long long epoch_ms, long long since_ms, long long offset, long long *sent,
+                     char *err) {
     char out[4096], data[32] = "data=0x";
-    for (int i = 0; i < 9; i++) snprintf(data + 7 + 2 * i, 3, "%02x", pl[i]);
+    uint8_t pl[9];
     const char *config[] = { shell, "config", TG_DUSS_CONFIG_ID, TG_DUSS_CONFIG_MID, TG_DUSS_TARGET_HOST,
                              TG_DUSS_SELF_SERVICE, TG_DUSS_SELF_ROLE, NULL };
     int rc = run(config, out, sizeof out, err);
     if (rc < 0) return -1;
     if (rc) return fail(err, "cannot configure duss_shell (status %d): %.*s", rc, (int)strcspn(out, "\r\n"), out);
+    const long long at = epoch_ms + now_ms() - since_ms + TG_DUSS_SEND_LEAD_MS;
+    const long long wait = (1000 - at % 1000) % 1000;
+    if (pause_ms(wait) < 0) return fail(err, "stopped by signal %d", (int)stop_sig);
+    *sent = (at + wait) / 1000;
+    if (payload(*sent, offset, pl, err) < 0) return -1;
+    for (int i = 0; i < 9; i++) snprintf(data + 7 + 2 * i, 3, "%02x", pl[i]);
     const char *send[] = { shell, TG_DUSS_MSG_CONFIG_ID, "msg_send", "host_id=" TG_DUSS_REMOTE_HOST,
                            "cmd_set=" TG_DUSS_CMD_SET, "cmd_id=" TG_DUSS_SET_DATE_ID, data, NULL };
     rc = run(send, out, sizeof out, err);
-    if (rc < 0) return -1;
-    if (rc && (strstr(out, "host no response") || strstr(out, "Connection refused")))
+    if (rc < 0) {
+        /* measured: dji_sys applied a set whose msg_send was killed by a stop */
+        char why[ERR_MAX];
+        snprintf(why, sizeof why, "%s", err);
+        return fail(err, "%s; the clock may have been set", why);
+    }
+    if (rc && (strstr(out, "host no response") || strstr(out, "Connection refused"))) {
+        if (agent_stopped())
+            return fail(err, "the goggles' date service did not answer; the clock was not set. %s", AGENT_STOPPED);
         return fail(err, "the goggles' date service did not answer; the clock was not set");
+    }
     if (rc) return fail(err, "duss_shell msg_send failed (status %d): %.*s", rc, (int)strcspn(out, "\r\n"), out);
     return duss_result(out, err);
 }
@@ -200,7 +248,7 @@ static void drop_new_flocks(const char *dir, const char *before) {
 }
 
 /* duss_shell config overwrites the shared config: set the date through a temporary one and put the old one back. */
-static int set_date(const uint8_t pl[9], char *err) {
+static int set_date(long long epoch_ms, long long since_ms, long long offset, long long *sent, char *err) {
     const char *conf = DUSS_PATH("TG_CLOCK_DUSS_CONFIG", TG_DUSS_CONFIG);
     const char *tmp = DUSS_PATH("TG_CLOCK_DUSS_TMP", TG_DUSS_TMP_DIR);
     char saved[TG_DUSS_CONFIG_MAX_BYTES + 1], before[1024];
@@ -209,7 +257,7 @@ static int set_date(const uint8_t pl[9], char *err) {
     if (had && (st.st_size > TG_DUSS_CONFIG_MAX_BYTES || tg_status_read(conf, saved, sizeof saved) < 0))
         return fail(err, "cannot read %s", conf);
     int listed = list_flocks(tmp, before, sizeof before);
-    int rc = send_date(DUSS_PATH("TG_CLOCK_DUSS_SHELL", TG_DUSS_SHELL), pl, err);
+    int rc = send_date(DUSS_PATH("TG_CLOCK_DUSS_SHELL", TG_DUSS_SHELL), epoch_ms, since_ms, offset, sent, err);
     if (!had) {
         unlink(conf);
     } else {
@@ -222,18 +270,23 @@ static int set_date(const uint8_t pl[9], char *err) {
     return rc;
 }
 
-/* DJI applies the date asynchronously, so poll the system clock until it agrees. epoch was right at since_ms
+static long long wall_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+/* DJI applies the date asynchronously, so poll the system clock until it agrees. epoch_ms was right at since_ms
  * (monotonic): duss_shell takes seconds, so the expected time moves on with it. */
-static int verify(long long epoch, long long since_ms, long long offset, char *err) {
-    time_t now = 0;
+static int verify(long long epoch_ms, long long since_ms, long long offset, char *err) {
+    long long now = 0;
     for (int i = 0; i < TG_DUSS_READBACK_TRIES; i++) {
         if (i) usleep(TG_DUSS_READBACK_POLL_MS * 1000);
-        now = time(NULL);
-        const long long expected = epoch + (now_ms() - since_ms) / 1000;
-        if (llabs((long long)now - expected) <= TG_DUSS_TOLERANCE_S) return 0;
+        now = wall_ms();
+        if (llabs(now - (epoch_ms + now_ms() - since_ms)) <= TG_DUSS_TOLERANCE_S * 1000) return 0;
     }
     char shown[48];
-    format_time(now, offset, shown, sizeof shown);
+    format_time(now / 1000, offset, shown, sizeof shown);
     return fail(err, "the goggles accepted the time, but their clock shows %s", shown);
 }
 
@@ -249,7 +302,7 @@ static void ntp_request(uint8_t req[48]) {
     for (int i = 0; i < 4; i++) req[40 + i] = (uint8_t)(t >> (24 - 8 * i));
 }
 
-static int ntp_reply(const uint8_t req[48], const uint8_t *r, ssize_t n, long long *epoch, char *err) {
+static int ntp_reply(const uint8_t req[48], const uint8_t *r, ssize_t n, long long *epoch_ms, char *err) {
     if (n < 48 || (r[0] & 7) != 4) return fail(err, "not an NTP server reply");
     if (r[1] < 1 || r[1] > TG_NTP_STRATUM_MAX) return fail(err, "the NTP server is not synchronised (stratum %d)", r[1]);
     if (memcmp(r + 24, req + 40, 8)) return fail(err, "the NTP reply does not match the request");
@@ -257,7 +310,7 @@ static int ntp_reply(const uint8_t req[48], const uint8_t *r, ssize_t n, long lo
     if (!sec) return fail(err, "the NTP reply has no time");
     /* NTP seconds are 32 bits since 1900 and wrap in 2036: small values are after the wrap. */
     if (sec < TG_NTP_UNIX_OFFSET) sec += 1LL << 32;
-    *epoch = sec - TG_NTP_UNIX_OFFSET + (be32(r + 44) >> 31);
+    *epoch_ms = (sec - TG_NTP_UNIX_OFFSET) * 1000 + (((long long)be32(r + 44) * 1000) >> 32);
     return 0;
 }
 
@@ -275,7 +328,7 @@ static int ntp_connect(const char *host, char *err) {
     return fd < 0 ? fail(err, "cannot reach %s: %s", host, strerror(errno)) : fd;
 }
 
-static int ntp_query(const char *host, long long *epoch, char *err) {
+static int ntp_query(const char *host, long long *epoch_ms, char *err) {
     uint8_t req[48], resp[128];
     int fd = ntp_connect(host, err);
     if (fd < 0) return -1;
@@ -287,7 +340,7 @@ static int ntp_query(const char *host, long long *epoch, char *err) {
     int saved = errno;
     close(fd);
     if (n < 0) return fail(err, "no NTP reply from %s: %s", host, strerror(saved));
-    return ntp_reply(req, resp, n, epoch, err);
+    return ntp_reply(req, resp, n, epoch_ms, err);
 }
 
 /* ntp_server from this mod's settings file, else the default. */
@@ -304,8 +357,10 @@ static void ntp_server(char *out, size_t n) {
         }
 }
 
-static int sync_clock(int ntp, long long *epoch, long long *offset, char *err) {
+/* *sent: the second that went to dji_sys, else the asked one. */
+static int sync_clock(int ntp, long long epoch_ms, long long *offset, long long *sent, char *err) {
     uint8_t pl[9];
+    *sent = epoch_ms / 1000;
     if (ntp) {
         char host[128];
         ntp_server(host, sizeof host);
@@ -314,12 +369,13 @@ static int sync_clock(int ntp, long long *epoch, long long *offset, char *err) {
         struct tm tm;
         localtime_r(&now, &tm);
         *offset = tm.tm_gmtoff / 60;
-        if (ntp_query(host, epoch, err) < 0) return -1;
+        if (ntp_query(host, &epoch_ms, err) < 0) return -1;
+        *sent = epoch_ms / 1000;
     }
     const long long since_ms = now_ms();
     *offset = whole_hours(*offset);
-    if (payload(*epoch, *offset, pl, err) < 0 || set_date(pl, err) < 0) return -1;
-    return verify(*epoch, since_ms, *offset, err);
+    if (payload(*sent, *offset, pl, err) < 0 || set_date(epoch_ms, since_ms, *offset, sent, err) < 0) return -1;
+    return verify(epoch_ms, since_ms, *offset, err);
 }
 
 static void store(const char *name, const char *text) {
@@ -340,26 +396,39 @@ static int number(const char *s, long long *out) {
     return *s && !*end && !errno;
 }
 
+/* SECONDS or SECONDS.FRACTION, as milliseconds. */
+static int epoch_ms_of(const char *s, long long *ms) {
+    char whole[24], frac[4] = "000";
+    size_t n = strcspn(s, "."), f = s[n] ? strlen(s + n + 1) : 0;
+    long long sec, part;
+    if (n >= sizeof whole || (s[n] && (f < 1 || f > 3 || strspn(s + n + 1, "0123456789") != f))) return 0;
+    snprintf(whole, sizeof whole, "%.*s", (int)n, s);
+    if (f) memcpy(frac, s + n + 1, f);
+    if (!number(whole, &sec) || !number(frac, &part) || sec < 0 || sec > LLONG_MAX / 1000 - 1) return 0;
+    *ms = sec * 1000 + part;
+    return 1;
+}
+
 #ifndef CLOCK_TEST
 int main(int argc, char **argv) {
     char id[64] = "", err[ERR_MAX] = "", text[512], pid[24];
-    long long epoch = 0, offset = 0;
+    long long epoch_ms = 0, epoch = 0, offset = 0;
     int ntp = argc > 1 && !strcmp(argv[1], "ntp"), set = argc > 1 && !strcmp(argv[1], "set"), have = 0;
     int usage = !ntp && !set;
     for (int i = 2; i < argc; i++) {
         const char *a = argv[i];
         if (!strncmp(a, "--id=", 5)) snprintf(id, sizeof id, "%s", a + 5);
-        else if (set && !strncmp(a, "--epoch=", 8)) have |= number(a + 8, &epoch);
+        else if (set && !strncmp(a, "--epoch=", 8)) have |= epoch_ms_of(a + 8, &epoch_ms);
         else if (set && !strncmp(a, "--offset=", 9)) have |= number(a + 9, &offset) << 1;
         else usage = 1;
     }
     if (usage || (set && have != 3)) {
-        fputs("usage: clock set --epoch=SECONDS --offset=MINUTES | clock ntp\n", stderr);
+        fputs("usage: clock set --epoch=SECONDS[.MILLISECONDS] --offset=MINUTES | clock ntp\n", stderr);
         return 1;
     }
 
     /* tgd stops apps with SIGTERM, then SIGKILL 3 s later. These arrive only in run()'s wait, which then kills
-     * duss_shell, so set_date() still restores the shared config. */
+     * duss_shell, or in the wait before msg_send, so set_date() still restores the shared config. */
     struct sigaction sa = { .sa_handler = on_stop };
     sigset_t stops;
     sigemptyset(&stops);
@@ -380,7 +449,7 @@ int main(int argc, char **argv) {
         lock_fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     while (lock_fd >= 0 && flock(lock_fd, LOCK_EX) < 0 && errno == EINTR) {}
 
-    int ok = sync_clock(ntp, &epoch, &offset, err) == 0;
+    int ok = sync_clock(ntp, epoch_ms, &offset, &epoch, err) == 0;
     plain(id);
     plain(err);
     snprintf(text, sizeof text, "id=%s\nok=%d\nepoch=%lld\noffset_minutes=%lld\nerror=%s\n", id, ok, epoch, offset, err);
@@ -392,11 +461,13 @@ int main(int argc, char **argv) {
         format_time(epoch, offset, shown, sizeof shown);
         snprintf(text, sizeof text, "tone=green\nvalue=%s\ndetail=%s\nshort=Synced\n", ntp ? "NTP synced" : "Clock set", shown);
     } else {
-        snprintf(text, sizeof text, "tone=red\nvalue=Failed\ndetail=%.*s\nshort=Error\n", TG_STATUS_TEXT - 1, err);
+        /* Home has room for the reason alone */
+        const char *why = strstr(err, AGENT_STOPPED) ? AGENT_STOPPED : err;
+        snprintf(text, sizeof text, "tone=red\nvalue=Failed\ndetail=%.*s\nshort=Error\n", TG_STATUS_TEXT - 1, why);
     }
     store(TG_CLOCK_HOME_FILE, text);
 
-    /* core.link looks for a running pid in run/<id>/ready: stay alive long enough to be seen. */
+    /* core.link looks for a running pid in the run folder's ready file: stay alive long enough to be seen. */
     if (dir) usleep(TG_CLOCK_READY_HOLD_MS * 1000);
     return !ok;
 }

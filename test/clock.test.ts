@@ -43,12 +43,13 @@ payload_positive=ea070c110108274a01
 bad_year=-1 bad_offset=-1 before_1970=-1
 whole_hours=300,-180,60
 shown=2026-12-16 13:38:39 GMT-6
+epoch_ms=1797449919000,1797449919500,1797449919123,-1,-1,-1,-1,-1,-1,-1
 duss=ok
 duss=sys_event_set_date returned result 1
 duss=the date service call did not complete
 duss=the date service gave no readable answer
-ntp=ok,1797449920
-ntp_2040=ok,2208988801
+ntp=ok,1797449919500
+ntp_2040=ok,2208988800500
 ntp_mode=not an NTP server reply
 ntp_stratum=the NTP server is not synchronised (stratum 0)
 ntp_echo=the NTP reply does not match the request
@@ -60,11 +61,13 @@ ntp_silent=no NTP reply from 127.0.0.1: Connection timed out
 const DUSS_SHELL = `#!/bin/sh
 echo "$*" >> "$TG_TEST_LOG"
 if [ "$1" = config ]; then
+  [ "$TG_TEST_MODE" = slowconfig ] && sleep 1.5
   rm -f "$TG_CLOCK_DUSS_CONFIG"
   echo "0x0 0x0 0xe03 test diag" > "$TG_CLOCK_DUSS_CONFIG"
   touch "$TG_CLOCK_DUSS_TMP/dji_mb_ctrl_test.flock"
   exit 0
 fi
+date +%s.%N > "$TG_TEST_LOG.sent"
 case "$TG_TEST_MODE" in
   noanswer) echo "connector execute fail, ret=duss host no response"; exit 160;;
   result1) code=01;;
@@ -156,6 +159,22 @@ test("program: a set that took longer than the tolerance still reads back as rig
   assert.equal(f.run(["set", `--epoch=${now()}`, "--offset=0"]).ok, "1");
 });
 
+test("program: the payload is the time when msg_send starts, on a whole second", () => {
+  // On the goggles duss_shell config takes 0.4 to 0.9 s; a payload made before it left the clock that far behind.
+  const f = fixture("sendtime", { TG_TEST_MODE: "slowconfig" });
+  const asked = Date.now();
+  const report = f.run(["set", `--epoch=${(asked / 1000).toFixed(3)}`, "--offset=0"]);
+  assert.equal(report.ok, "1", report.error);
+  const hex = /data=0x([0-9a-f]{18})$/.exec(f.calls()[1])![1];
+  const b = Buffer.from(hex, "hex");
+  const sent = Date.UTC(b.readUInt16LE(0), b[2] - 1, b[3], b[4], b[5], b[6]) / 1000;
+  const started = Number(readFileSync(`${f.log}.sent`, "utf8"));
+  assert.equal(Number(report.epoch), sent);
+  assert.ok(sent >= Math.floor(asked / 1000) + 1, `sent ${sent}, asked ${asked / 1000}`);
+  const due = sent - contract.duss.send_lead_ms / 1000;
+  assert.ok(Math.abs(started - due) < 0.2, `msg_send started at ${started}, due at ${due}`);
+});
+
 test("program: a clock that did not take the time fails", () => {
   const f = fixture("readback");
   const report = f.run(["set", `--epoch=${now() - 100}`, "--offset=0"], {}, 1);
@@ -175,7 +194,7 @@ test("program: SIGTERM while duss_shell runs restores the config and stops duss_
   child.kill("SIGTERM");
   const [code] = await exited;
   assert.equal(code, 1);
-  assert.match(out, /error=stopped by signal 15 before .*duss_shell finished/);
+  assert.match(out, /error=stopped by signal 15 before .*duss_shell finished; the clock may have been set\n/);
   assert.equal(readFileSync(f.conf, "utf8"), "original duss config\n");
   assert.equal(existsSync(join(f.tmp, "dji_mb_ctrl_test.flock")), false);
   assert.deepEqual(leftovers(f.root), []);
@@ -183,10 +202,16 @@ test("program: SIGTERM while duss_shell runs restores the config and stops duss_
 
 test("program: a date service that does not answer, a missing duss_shell, an empty NTP server", () => {
   const f = fixture("errors", { TG_TEST_MODE: "noanswer" });
-  const noAnswer = f.run(["set", `--epoch=${now()}`, "--offset=0"], {}, 1);
+  const noAnswer = f.run(["set", `--epoch=${now()}`, "--offset=0"], { TG_CLOCK_AGENT_STATE: "running" }, 1);
   assert.equal(noAnswer.error, "the goggles' date service did not answer; the clock was not set");
+  assert.equal(f.read("home"), `tone=red\nvalue=Failed\ndetail=${noAnswer.error}\nshort=Error\n`);
   assert.equal(existsSync(f.conf), false);
   assert.equal(existsSync(join(f.tmp, "dji_mb_ctrl_test.flock")), false);
+
+  const stopped = "DJI's 2.4 GHz service carries this call and is stopped; Analog stops it while analog is on.";
+  const agentOff = f.run(["set", `--epoch=${now()}`, "--offset=0"], { TG_CLOCK_AGENT_STATE: "stopped" }, 1);
+  assert.equal(agentOff.error, `the goggles' date service did not answer; the clock was not set. ${stopped}`);
+  assert.equal(f.read("home"), `tone=red\nvalue=Failed\ndetail=${stopped}\nshort=Error\n`, "Home has room for the reason");
 
   const missing = f.run(["set", `--epoch=${now()}`, "--offset=0"], { TG_CLOCK_DUSS_SHELL: join(f.tmp, "no-such-shell") }, 1);
   assert.match(missing.error, /cannot configure duss_shell.*No such file or directory/);
